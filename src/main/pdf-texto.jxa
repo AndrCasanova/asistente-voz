@@ -1,0 +1,18 @@
+// Se ejecuta con: osascript -l JavaScript pdf-texto.jxa <ruta.pdf> <páginas máximas>
+// Usa PDFKit, que viene con macOS. Devuelve JSON por la salida estándar.
+ObjC.import('Quartz');
+
+function run(argv) {
+  const documento = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(argv[0]));
+  if (documento.isNil()) throw new Error('No se pudo abrir el PDF');
+  if (documento.isLocked) return JSON.stringify({ bloqueado: true });
+
+  const paginas = Number(documento.pageCount);
+  const leidas = Math.min(paginas, Number(argv[1]));
+  const partes = [];
+  for (let i = 0; i < leidas; i++) {
+    const texto = documento.pageAtIndex(i).string;
+    partes.push(texto.isNil() ? '' : texto.js);
+  }
+  return JSON.stringify({ paginas, leidas, texto: partes.join('\n\n') });
+}

@@ -1,0 +1,49 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #14181f;
+  color: #e8ecf2;
+  font: 13px/1.4 -apple-system, "Helvetica Neue", sans-serif;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+#escena {
+  flex: 1;
+  min-height: 0;
+}
+
+#lienzo {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#datos {
+  padding: 10px 14px 12px;
+  max-height: 40%;
+  overflow-y: auto;
+  border-top: 1px solid #2a3140;
+}
+
+h1 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+p {
+  margin: 0 0 4px;
+}
+
+#ruta {
+  color: #9aa6b8;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+#aviso:not(:empty) {
+  color: #ffb6ad;
+}

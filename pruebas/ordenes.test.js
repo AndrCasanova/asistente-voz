@@ -1,0 +1,95 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'asistente-'));
+for (const carpeta of ['Desktop', 'Documents', 'Downloads']) fs.mkdirSync(path.join(casa, carpeta));
+process.env.HOME = casa;
+
+const { pareceOrden, esAfirmacion, leerOrden } = require('../src/main/ordenes');
+const { ejecutarOrden } = require('../src/main/acciones');
+
+test('pareceOrden deja pasar las órdenes y no la conversación', () => {
+  for (const orden of ['Ábreme Safari', 'crea una carpeta llamada tareas', 'Sube el volumen', 'busca el clima en Popayán', 'bórrame esa carpeta', 'quita el sonido']) {
+    assert.equal(pareceOrden(orden), true, orden);
+  }
+  for (const charla of ['¿Cómo estás hoy?', 'Cuéntame un chiste', 'Creo que mañana llueve', '¿Qué opinas del fútbol?']) {
+    assert.equal(pareceOrden(charla), false, charla);
+  }
+});
+
+test('esAfirmacion solo acepta un sí claro', () => {
+  for (const si of ['Sí', '¡Sí, por favor!', 'claro que sí', 'Dale', 'hazlo']) assert.equal(esAfirmacion(si), true, si);
+  for (const no of ['No', 'mejor no', 'espera', 'sin duda no', 'silencio', 'claro que no', 'ok, no', 'sí, pero espera', 'dale, cancela', 'sí, nunca']) assert.equal(esAfirmacion(no), false, no);
+  for (const si of ['sí, búscalo', 'claro', 'ok', 'Sí.']) assert.equal(esAfirmacion(si), true, si);
+});
+
+test('leerOrden valida lo que escribe el modelo', () => {
+  assert.deepEqual(leerOrden('{"accion":"crear_carpeta","texto":" Tareas ","lugar":"documentos"}'), {
+    accion: 'crear_carpeta', texto: 'Tareas', lugar: 'documentos',
+  });
+  assert.deepEqual(leerOrden('{"accion":"abrir_aplicacion","texto":"Safari"}'), {
+    accion: 'abrir_aplicacion', texto: 'Safari', lugar: 'escritorio',
+  });
+  assert.equal(leerOrden('Claro: ```json\n{"accion":"abrir_carpeta","lugar":"luna"}\n```').lugar, 'escritorio');
+  assert.deepEqual(leerOrden('{"accion":"bajar_volumen"}'), { accion: 'ajustar_volumen', texto: '', lugar: 'escritorio', volumen: 'bajar' });
+  assert.equal(leerOrden('{"accion":"quitar_sonido"}').volumen, 'silenciar');
+  assert.deepEqual(leerOrden('{"accion":"abrir_carpeta","texto":"Documentos","lugar":"escritorio"}'), { accion: 'abrir_carpeta', texto: '', lugar: 'documentos' });
+  assert.equal(leerOrden('{"accion":"ninguna"}'), null);
+  assert.equal(leerOrden('{"accion":"formatear_disco","texto":"x"}'), null);
+  assert.equal(leerOrden('{"accion":"crear_carpeta"}'), null);
+  assert.equal(leerOrden('{"accion":"ajustar_volumen","volumen":"subir"}'), null);
+  assert.equal(leerOrden('no sé'), null);
+  assert.equal(leerOrden('{"accion":'), null);
+});
+
+test('crear_carpeta crea la carpeta y avisa si ya existe', async () => {
+  const orden = { accion: 'crear_carpeta', texto: 'Tareas', lugar: 'escritorio' };
+  assert.deepEqual(await ejecutarOrden(orden), { hecho: true, frase: 'Listo, creé la carpeta Tareas en el escritorio.' });
+  assert.ok(fs.statSync(path.join(casa, 'Desktop', 'Tareas')).isDirectory());
+  assert.deepEqual(await ejecutarOrden(orden), { hecho: false, frase: 'Ya hay algo llamado Tareas en el escritorio.' });
+});
+
+test('crear_carpeta no sale de la carpeta elegida', async () => {
+  const resultado = await ejecutarOrden({ accion: 'crear_carpeta', texto: '../../fuera', lugar: 'documentos' });
+  assert.equal(resultado.hecho, false);
+  assert.deepEqual(fs.readdirSync(casa).sort(), ['Desktop', 'Documents', 'Downloads']);
+
+  await ejecutarOrden({ accion: 'crear_carpeta', texto: 'a/b', lugar: 'documentos' });
+  assert.deepEqual(fs.readdirSync(path.join(casa, 'Documents')), ['a b']);
+});
+
+test('mover_a_papelera pregunta antes y no toca nada', async () => {
+  fs.mkdirSync(path.join(casa, 'Downloads', 'Público viejo'));
+  const resultado = await ejecutarOrden({ accion: 'mover_a_papelera', texto: 'publico viejo', lugar: 'descargas' });
+  assert.equal(resultado.confirmar, '¿Muevo Público viejo de Descargas a la papelera? Di sí o no.');
+  assert.equal(typeof resultado.alConfirmar, 'function');
+  assert.ok(fs.existsSync(path.join(casa, 'Downloads', 'Público viejo')));
+
+  const nada = await ejecutarOrden({ accion: 'mover_a_papelera', texto: 'no existe', lugar: 'descargas' });
+  assert.deepEqual(nada, { hecho: false, frase: 'No encontré nada llamado no existe en Descargas.' });
+});
+
+// A root no lo detienen los permisos de la carpeta, así que no hay cómo provocar el caso.
+test('sin permiso de macOS la acción lo explica en vez de fallar', { skip: process.getuid() === 0 }, async () => {
+  fs.chmodSync(path.join(casa, 'Documents'), 0o500);
+  const resultado = await ejecutarOrden({ accion: 'crear_carpeta', texto: 'Bloqueada', lugar: 'documentos' });
+  fs.chmodSync(path.join(casa, 'Documents'), 0o700);
+  assert.equal(resultado.hecho, false);
+  assert.match(resultado.frase, /permiso/);
+});
+
+test('las órdenes de maqueta se entienden y no se confunden con la charla', () => {
+  for (const orden of ['hazme una maqueta 3D de la foto del gato', 'haz un modelo 3D de una silla', 'convierte en 3D la foto perro', 'a la maqueta hazle la cabeza más grande']) {
+    assert.equal(pareceOrden(orden), true, orden);
+  }
+  assert.deepEqual(leerOrden('{"accion":"crear_maqueta","texto":"gato"}'), { accion: 'crear_maqueta', texto: 'gato', lugar: null });
+  assert.deepEqual(leerOrden('{"accion":"crear_maqueta","texto":"perro","lugar":"descargas"}'), { accion: 'crear_maqueta', texto: 'perro', lugar: 'descargas' });
+  assert.equal(leerOrden('{"accion":"ajustar_maqueta","texto":"la cabeza más grande"}').texto, 'la cabeza más grande');
+  assert.equal(leerOrden('{"accion":"crear_maqueta"}'), null);
+  assert.equal(leerOrden('{"accion":"ajustar_maqueta","texto":" "}'), null);
+  // Esta acción solo la origina una foto soltada en la ventana, nunca el modelo.
+  assert.equal(leerOrden('{"accion":"maqueta_de_foto_soltada","texto":"x"}'), null);
+});

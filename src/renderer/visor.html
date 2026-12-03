@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-zxfXjT9RNzoaXKJQCFGr5oEKnQYBV4EAQIAuPLH+Wqk='; img-src 'self' blob:; connect-src 'self' blob:">
+  <title>Maqueta 3D</title>
+  <link rel="stylesheet" href="visor.css">
+</head>
+<body>
+  <div id="escena"><canvas id="lienzo"></canvas></div>
+  <section id="datos">
+    <h1 id="nombre">Maqueta 3D</h1>
+    <p><strong>Observado:</strong> <span id="observado">—</span></p>
+    <p><strong>Inferido:</strong> <span id="inferido">—</span></p>
+    <p id="ruta"></p>
+    <p id="aviso" role="status"></p>
+  </section>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "../../node_modules/three/build/three.module.js",
+      "three/addons/": "../../node_modules/three/examples/jsm/"
+    }
+  }
+  </script>
+  <script type="module" src="visor.js"></script>
+</body>
+</html>

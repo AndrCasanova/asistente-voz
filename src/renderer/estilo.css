@@ -1,0 +1,126 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  font: 13px/1.35 -apple-system, "Helvetica Neue", sans-serif;
+  user-select: none;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.controles {
+  display: flex;
+  gap: 6px;
+  height: 24px;
+}
+
+button {
+  border: 0;
+  border-radius: 12px;
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 11px;
+  color: #f4efe6;
+  background: rgba(32, 28, 24, 0.55);
+  cursor: pointer;
+}
+
+button:hover,
+button[aria-pressed="true"] {
+  background: rgba(32, 28, 24, 0.9);
+}
+
+#escena {
+  position: relative;
+  width: 300px;
+  height: 290px;
+  cursor: grab;
+  touch-action: none;
+}
+
+#personaje,
+#modelo {
+  position: absolute;
+  inset: 0;
+  width: 300px;
+  height: 290px;
+}
+
+#escena.cargando #personaje {
+  visibility: hidden;
+}
+
+#escena.entrando #personaje {
+  animation: entrar 1.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes entrar {
+  from { transform: translateX(110%); }
+  to { transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #escena.entrando #personaje {
+    animation: none;
+  }
+}
+
+/* Con el modelo 3D, del dibujo solo quedan el aro y los puntos de estado. */
+#escena.con-modelo #cuerpo {
+  display: none;
+}
+
+#globo {
+  margin: 0;
+  max-width: 270px;
+  max-height: 62px;
+  overflow: hidden;
+  padding: 7px 12px;
+  border-radius: 14px;
+  color: #f4efe6;
+  background: rgba(32, 28, 24, 0.82);
+  text-align: center;
+}
+
+#globo:empty {
+  display: none;
+}
+
+#globo.error {
+  background: rgba(122, 30, 22, 0.92);
+}
+
+#escribir {
+  margin-top: 6px;
+}
+
+#mensaje {
+  box-sizing: border-box;
+  width: 270px;
+  padding: 6px 12px;
+  border: 1px solid rgba(244, 239, 230, 0.25);
+  border-radius: 14px;
+  font: inherit;
+  color: #f4efe6;
+  background: rgba(32, 28, 24, 0.7);
+  outline: none;
+  user-select: text;
+}
+
+#mensaje::placeholder {
+  color: rgba(244, 239, 230, 0.55);
+}
+
+#mensaje:focus {
+  border-color: rgba(143, 194, 255, 0.8);
+  background: rgba(32, 28, 24, 0.9);
+}
+
+#mensaje:disabled {
+  opacity: 0.5;
+}

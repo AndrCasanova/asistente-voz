@@ -1,0 +1,114 @@
+html, body {
+  margin: 0;
+  background: #14181f;
+  color: #e8ecf2;
+  font: 13px/1.4 -apple-system, "Helvetica Neue", sans-serif;
+}
+
+main {
+  padding: 14px 18px 18px;
+}
+
+h1 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+
+h2 {
+  margin: 16px 0 8px;
+  padding-top: 12px;
+  border-top: 1px solid #2a3140;
+  font-size: 12px;
+  font-weight: 600;
+  color: #9aa6b8;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0;
+}
+
+dt {
+  color: #9aa6b8;
+}
+
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.tarea {
+  margin-bottom: 14px;
+}
+
+.tarea label {
+  display: block;
+  font-weight: 600;
+}
+
+.tarea small {
+  display: block;
+  margin-bottom: 4px;
+  color: #9aa6b8;
+}
+
+select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 6px;
+  border: 1px solid #2a3140;
+  border-radius: 4px;
+  background: #1c222c;
+  color: inherit;
+  font: inherit;
+}
+
+.uso,
+.pista {
+  margin: 4px 0 0;
+}
+
+.uso {
+  color: #9aa6b8;
+}
+
+.pista:not(:empty) {
+  color: #ffd98a;
+}
+
+#avisos:not(:empty),
+#estado.error {
+  color: #ffb6ad;
+}
+
+footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid #2a3140;
+}
+
+button {
+  padding: 6px 16px;
+  border: 0;
+  border-radius: 4px;
+  background: #3b6fd4;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+#estado {
+  margin: 0;
+}

@@ -1,0 +1,46 @@
+{
+  "nombre": "Nube",
+  "usuario": "",
+  "personalidad": "alegre, curiosa y un poco traviesa; hablas de tú, con calidez y sin rodeos",
+  "personaje": {
+    "modelo": ""
+  },
+  "activacion": {
+    "frase": "nube",
+    "variantes": [],
+    "mostrarLoOido": true,
+    "segundosDeConversacion": 12
+  },
+  "carpetas": {
+    "escritorio": "~/Desktop",
+    "documentos": "~/Documents",
+    "descargas": "~/Downloads"
+  },
+  "llm": {
+    "baseUrl": "http://localhost:11434/v1",
+    "tokensPorRespuesta": 160
+  },
+  "stt": {
+    "binario": "whisper-cli",
+    "idioma": "es"
+  },
+  "tts": {
+    "voz": "Paulina",
+    "palabrasPorMinuto": 185
+  },
+  "documentos": {
+    "tokens": 900
+  },
+  "imagen": {
+    "servidor": "http://127.0.0.1:7860",
+    "pasos": 20,
+    "ancho": 512,
+    "alto": 512,
+    "segundosMaximos": 240
+  },
+  "voz": {
+    "verificar": "ordenes",
+    "umbral": "auto",
+    "modelo": "modelos/wespeaker_en_voxceleb_resnet34_LM.onnx"
+  }
+}

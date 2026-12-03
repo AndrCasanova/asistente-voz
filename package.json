@@ -1,0 +1,23 @@
+{
+  "name": "asistente-voz",
+  "version": "0.1.0",
+  "description": "Personaje de escritorio que conversa por voz",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "node scripts/iniciar.js",
+    "test": "node --test",
+    "evaluar": "node pruebas/evaluar-modelo.js",
+    "medir-maqueta": "node pruebas/medir-maqueta.js"
+  },
+  "devDependencies": {
+    "electron": "^45.0.0"
+  },
+  "dependencies": {
+    "@pixiv/three-vrm": "^3.5.5",
+    "three": "^0.187.0"
+  },
+  "optionalDependencies": {
+    "pdfjs-dist": "^4.10.38",
+    "sherpa-onnx-node": "^1.12.0"
+  }
+}

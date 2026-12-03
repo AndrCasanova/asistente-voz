@@ -1,0 +1,13 @@
+node_modules/
+modelos/
+herramientas/
+*.vrm
+*.vroid
+memoria.json
+voz.json
+.DS_Store
+modelos.json
+config.json
+.env
+*.log
+*.parcial
