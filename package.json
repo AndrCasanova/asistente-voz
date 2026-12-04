@@ -1,7 +1,10 @@
 {
   "name": "asistente-voz",
   "version": "0.1.0",
-  "description": "Personaje de escritorio que conversa por voz",
+  "description": "Nube: personaje 3D de escritorio que conversa por voz y hace tareas en tu computador, todo en tu equipo.",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "main": "src/main/main.js",
   "scripts": {
     "start": "node scripts/iniciar.js",

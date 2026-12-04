@@ -327,12 +327,41 @@ test('los .command de Mac tienen permiso de ejecución y finales LF', { skip: pr
   }
 });
 
-test('instalar.ps1 conserva el BOM y los finales LF, y tiene -SinPreguntas', () => {
+test('instalar.ps1 conserva el BOM y los finales CRLF, y tiene -SinPreguntas', () => {
   const bytes = fs.readFileSync(path.join(__dirname, '..', 'instalar.ps1'));
   assert.deepEqual([...bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf]);
   const texto = bytes.toString('utf8');
-  assert.ok(!texto.includes('\r'));
-  assert.match(texto, /^param\(\[switch\]\$SinPreguntas\)$/m);
+  assert.ok(!/(^|[^\r])\n/.test(texto), 'todos los finales de línea son CRLF');
+  assert.match(texto, /^param\(\[switch\]\$SinPreguntas\)\r?$/m);
   assert.match(texto, /winget install -e --id \$idDeWinget --accept-package-agreements --accept-source-agreements/);
   assert.match(texto, /CreateShortcut/);
+});
+
+test('instalar.sh tiene permiso de ejecución y la sintaxis de bash es válida', { skip: process.platform === 'win32' }, () => {
+  const ruta = path.join(raiz, 'instalar.sh');
+  assert.ok(fs.statSync(ruta).mode & 0o100, 'instalar.sh es ejecutable');
+  assert.ok(!instaladorSh.includes('\r'));
+  assert.ok(instaladorSh.startsWith('#!/bin/bash\n'));
+  require('node:child_process').execFileSync('bash', ['-n', ruta]);
+});
+
+test('instalar.sh acepta --sin-preguntas, pregunta solo con terminal y ofrece el acceso directo', () => {
+  assert.match(instaladorSh, /--sin-preguntas\)\s*SIN_PREGUNTAS=1/);
+  // Sin terminal y sin --sin-preguntas no se instala nada.
+  assert.match(instaladorSh, /\[ -t 0 \] \|\| return 1/);
+  assert.match(instaladorSh, /raw\.githubusercontent\.com\/Homebrew\/install\/HEAD\/install\.sh/);
+  assert.match(instaladorSh, /preguntar "¿Creo un acceso directo a Nube en el escritorio\?" n/);
+  assert.match(instaladorSh, /preguntar "¿Abro Nube ahora\?"/);
+  assert.match(instaladorSh, /Nube\.command/);
+  const comando = fs.readFileSync(path.join(raiz, 'instalar.command'), 'utf8');
+  assert.match(comando, /bash \.\/instalar\.sh "\$@"/);
+});
+
+test('.gitattributes fija LF para .sh y .command, y CRLF para .cmd y .ps1', () => {
+  const atributos = fs.readFileSync(path.join(raiz, '.gitattributes'), 'utf8');
+  for (const [patron, eol] of [['*.sh', 'lf'], ['*.command', 'lf'], ['*.cmd', 'crlf'], ['*.ps1', 'crlf']]) {
+    const linea = atributos.split(/\r?\n/).find((l) => l.startsWith(`${patron} `));
+    assert.ok(linea, `${patron} está en .gitattributes`);
+    assert.match(linea, new RegExp(`\\beol=${eol}\\b`));
+  }
 });

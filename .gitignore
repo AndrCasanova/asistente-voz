@@ -1,7 +1,6 @@
 node_modules/
 modelos/
 herramientas/
-*.vrm
 *.vroid
 memoria.json
 voz.json

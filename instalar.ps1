@@ -56,7 +56,7 @@ function Descargar($url, $destino, $huellaSha256 = $null) {
     $obtenida = (Get-FileHash -Algorithm SHA256 -LiteralPath $parcial).Hash
     if ($obtenida -ne $huellaSha256) {
       Remove-Item -LiteralPath $parcial -Force
-      throw "La huella SHA-256 de $nombre no coincide. Esperada: $huellaSha256. Obtenida: $obtenida. Vuelve a ejecutar este script."
+      throw "La huella SHA-256 de $nombre no coincide con la esperada ($huellaSha256; obtuve $obtenida). Descarté el archivo. Vuelve a ejecutar este script."
     }
   }
   Move-Item -LiteralPath $parcial -Destination $destino -Force

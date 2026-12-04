@@ -1,3 +1,3 @@
 #!/bin/bash
 cd "$(dirname "$0")"
-bash ./instalar.sh
+bash ./instalar.sh "$@"
