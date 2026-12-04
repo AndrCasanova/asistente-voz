@@ -1,5 +1,9 @@
 // Orbe animado que se ve cuando no hay modelo VRM. Ofrece la misma API que
-// espera app.js: ponerEstado, ponerEmocion, mirarHacia, acariciar y nivelDeVoz.
+// espera app.js: ponerEstado, ponerEmocion, mirarHacia, acariciar, nivelDeVoz y
+// nivelDeEscucha, más las reacciones saludar, saltar, entrar, despertar, fallar
+// y ladear.
+
+import { acercar, elastica, pasoSuave, rebote, salidaCubica } from './suavizado.js';
 
 const ANCHO = 300;
 const ALTO = 290;
@@ -7,7 +11,21 @@ const RADIO = 88;
 const DURACION_TRANSICION = 600;
 const DURACION_CARICIA = 1000;
 const DURACION_DESTELLO = 700;
-const FACTOR_DE_VOZ = 0.35;
+// Constantes de tiempo del suavizado. La de la voz sale del factor 0,35 por
+// cuadro a 60 cuadros por segundo: tau = -(1/60) / ln(1 - 0,35). La del resto
+// es la de antes, 1 - exp(-dt * 5).
+const TAU_DE_VOZ = 0.039;
+const TAU_DE_ESTADO = 0.2;
+const TAU_DE_OIDO = 0.06;
+const TAU_DE_PREGUNTA = 0.3;
+
+// Reacciones, en milisegundos.
+const DURACION_DEL_PULSO = 600;
+const DURACION_DEL_FALLO = 800;
+const DURACION_DEL_SALUDO = 800;
+const DURACION_DEL_SALTO = 600;
+const DURACION_DE_ENTRADA = 900;
+const PAUSA_ENTRE_SALTOS = 20000;
 
 const PALETAS = {
   neutral: [[64, 120, 255], [150, 90, 255], [40, 215, 245], [255, 105, 190]],
@@ -44,9 +62,13 @@ const MANCHAS = [
   { fase: 2.6, a: [0.2, 0.2], f: [1.3, 0.6], tam: 0.5 },
 ];
 
-export function mezclarColor(a, b, t) {
+// Con `destino` escribe el resultado ahí y lo devuelve, para no crear un
+// arreglo nuevo en cada cuadro.
+export function mezclarColor(a, b, t, destino = null) {
   const k = Math.min(1, Math.max(0, t));
-  return a.map((valor, i) => valor + (b[i] - valor) * k);
+  if (!destino) return a.map((valor, i) => valor + (b[i] - valor) * k);
+  for (let i = 0; i < a.length; i++) destino[i] = a[i] + (b[i] - a[i]) * k;
+  return destino;
 }
 
 export function paletaDe(emocion) {
@@ -57,12 +79,17 @@ export function objetivoDe(estado) {
   return Object.hasOwn(OBJETIVOS, estado) ? OBJETIVOS[estado] : OBJETIVOS.reposo;
 }
 
-const acercar = (actual, destino, paso) => actual + (destino - actual) * paso;
-const suave = (t) => t * t * (3 - 2 * t);
+// Avance de 0 a 1 de una reacción que empezó en inicio, o null si no está en curso.
+function progreso(t, inicio, duracion) {
+  const avance = (t - inicio) / duracion;
+  return avance >= 0 && avance < 1 ? avance : null;
+}
+
 const rgba = ([r, g, b], alfa) => `rgba(${Math.round(r)},${Math.round(g)},${Math.round(b)},${alfa})`;
 
 export class Esfera {
   nivelDeVoz = () => 0;
+  nivelDeEscucha = () => 0;
 
   #canvas;
   #ctx;
@@ -70,8 +97,11 @@ export class Esfera {
   #emocion = 'neutral';
   #nombrePaleta = 'neutral';
   #colores = paletaDe('neutral').map((c) => [...c]);
-  #desde = this.#colores;
-  #hasta = this.#colores;
+  #desde = paletaDe('neutral').map((c) => [...c]);
+  #hasta = paletaDe('neutral');
+  // Los colores con el gris del silencio ya aplicado; se reescribe en cada cuadro.
+  #coloresVisibles = paletaDe('neutral').map((c) => [...c]);
+  #tinteGris = [0, 0, 0];
   #inicioTransicion = 0;
   #actual = { ...OBJETIVOS.reposo, gris: 0, temblor: 0, ritmo: 1 };
   #voz = 0;
@@ -82,6 +112,14 @@ export class Esfera {
   #finDeCaricia = 0;
   #inicioDeCaricia = 0;
   #inicioDeDestello = -Infinity;
+  #inicioDeDespertar = -Infinity;
+  #inicioDeFallo = -Infinity;
+  #inicioDeSaludo = -Infinity;
+  #inicioDeSalto = -Infinity;
+  #inicioDeEntrada = -Infinity;
+  #pregunta = false;
+  #ladeo = 0;
+  #oido = 0;
   #ultimo = null;
   #marco = null;
   #lento = 1;
@@ -102,8 +140,41 @@ export class Esfera {
   }
 
   ponerEmocion(emocion) {
-    this.#emocion = Object.hasOwn(PALETAS, emocion) ? emocion : 'neutral';
-    if (this.#emocion === 'sorprendida') this.#inicioDeDestello = performance.now();
+    const nueva = Object.hasOwn(PALETAS, emocion) ? emocion : 'neutral';
+    if (nueva === 'sorprendida') this.#inicioDeDestello = performance.now();
+    if (nueva === 'alegre' && nueva !== this.#emocion) this.saltar();
+    this.#emocion = nueva;
+  }
+
+  // Como el modelo marca alegres muchas respuestas, no vuelve a saltar hasta
+  // que pase un rato.
+  saltar() {
+    const ahora = performance.now();
+    if (ahora - this.#inicioDeSalto < PAUSA_ENTRE_SALTOS) return;
+    this.#inicioDeSalto = ahora;
+  }
+
+  saludar() {
+    this.#inicioDeSaludo = performance.now();
+  }
+
+  entrar() {
+    this.#inicioDeEntrada = performance.now();
+  }
+
+  // Al oír la frase de activación: un pulso de brillo.
+  despertar() {
+    this.#inicioDeDespertar = performance.now();
+  }
+
+  // Tras un error el brillo se apaga un instante.
+  fallar() {
+    this.#inicioDeFallo = performance.now();
+  }
+
+  // Mientras lo que dice es una pregunta, se mece de arriba abajo.
+  ladear(activo) {
+    this.#pregunta = Boolean(activo);
   }
 
   // x e y llegan de -1 a 1 desde app.js.
@@ -145,31 +216,33 @@ export class Esfera {
     const acariciada = t < this.#finDeCaricia && !enSilencio;
     const nombre = acariciada ? 'alegre' : this.#emocion;
     if (nombre !== this.#nombrePaleta) {
-      this.#desde = this.#colores.map((c) => [...c]);
+      this.#colores.forEach((c, i) => { for (let k = 0; k < c.length; k++) this.#desde[i][k] = c[k]; });
       this.#hasta = paletaDe(nombre);
       this.#inicioTransicion = t;
       this.#nombrePaleta = nombre;
     }
-    const avance = suave(Math.min(1, (t - this.#inicioTransicion) / DURACION_TRANSICION));
-    this.#colores = this.#desde.map((c, i) => mezclarColor(c, this.#hasta[i], avance));
+    const avance = pasoSuave((t - this.#inicioTransicion) / DURACION_TRANSICION);
+    this.#desde.forEach((c, i) => mezclarColor(c, this.#hasta[i], avance, this.#colores[i]));
 
     const meta = objetivoDe(this.#estado);
     const ajuste = AJUSTE_DE_EMOCION[nombre];
-    const k = 1 - Math.exp(-dt * 5);
     const a = this.#actual;
-    a.escala = acercar(a.escala, meta.escala, k);
-    a.brillo = acercar(a.brillo, meta.brillo, k);
-    a.velocidad = acercar(a.velocidad, meta.velocidad * ajuste.velocidad, k);
-    a.giro = acercar(a.giro, meta.giro, k);
-    a.gris = acercar(a.gris, enSilencio ? 1 : 0, k);
-    a.temblor = acercar(a.temblor, enSilencio ? 0 : ajuste.temblor, k);
+    a.escala = acercar(a.escala, meta.escala, dt, TAU_DE_ESTADO);
+    a.brillo = acercar(a.brillo, meta.brillo, dt, TAU_DE_ESTADO);
+    a.velocidad = acercar(a.velocidad, meta.velocidad * ajuste.velocidad, dt, TAU_DE_ESTADO);
+    a.giro = acercar(a.giro, meta.giro, dt, TAU_DE_ESTADO);
+    a.gris = acercar(a.gris, enSilencio ? 1 : 0, dt, TAU_DE_ESTADO);
+    a.temblor = acercar(a.temblor, enSilencio ? 0 : ajuste.temblor, dt, TAU_DE_ESTADO);
 
     const objetivoVoz = this.#estado === 'hablando' ? Math.max(0, Math.min(1, this.nivelDeVoz())) : 0;
-    this.#voz = acercar(this.#voz, objetivoVoz, FACTOR_DE_VOZ);
+    this.#voz = acercar(this.#voz, objetivoVoz, dt, TAU_DE_VOZ);
+    const objetivoOido = this.#estado === 'escuchando' ? Math.max(0, Math.min(1, this.nivelDeEscucha())) : 0;
+    this.#oido = acercar(this.#oido, objetivoOido, dt, TAU_DE_OIDO);
+    this.#ladeo = acercar(this.#ladeo, this.#pregunta ? 1 : 0, dt, TAU_DE_PREGUNTA);
 
     const destino = enSilencio ? { x: 0, y: 0 } : this.#mirada;
-    this.#vista.x = acercar(this.#vista.x, destino.x, k);
-    this.#vista.y = acercar(this.#vista.y, destino.y, k);
+    this.#vista.x = acercar(this.#vista.x, destino.x, dt, TAU_DE_ESTADO);
+    this.#vista.y = acercar(this.#vista.y, destino.y, dt, TAU_DE_ESTADO);
 
     this.#fase += dt * a.velocidad * this.#lento;
     this.#giro += dt * a.giro * 2.2 * this.#lento;
@@ -187,17 +260,36 @@ export class Esfera {
     const respiro = 1 + 0.015 * Math.sin((t / 1400) * this.#lento);
     const progresoDestello = (t - this.#inicioDeDestello) / DURACION_DESTELLO;
     const destello = progresoDestello >= 0 && progresoDestello < 1 ? Math.sin(progresoDestello * Math.PI) : 0;
-    const R = RADIO * (a.escala + voz * 0.14) * pulso * respiro * (1 + destello * 0.12);
+    const despertar = progreso(t, this.#inicioDeDespertar, DURACION_DEL_PULSO);
+    const pulsoDeDespertar = despertar === null ? 0 : Math.sin(despertar * Math.PI);
+    const fallo = progreso(t, this.#inicioDeFallo, DURACION_DEL_FALLO);
+    const apagon = fallo === null ? 0 : Math.sin(fallo * Math.PI);
+    const salto = progreso(t, this.#inicioDeSalto, DURACION_DEL_SALTO);
+    const entrada = progreso(t, this.#inicioDeEntrada, DURACION_DE_ENTRADA);
+    const saludo = progreso(t, this.#inicioDeSaludo, DURACION_DEL_SALUDO);
+    const escalaDeReaccion = (1 + 0.08 * pulsoDeDespertar) * (1 + 0.2 * rebote(salto ?? 0)) * (entrada === null ? 1 : elastica(entrada));
+    const giroDeSaludo = saludo === null ? 0 : salidaCubica(saludo) * Math.PI * 2;
+
+    const R = RADIO * (a.escala + voz * 0.14) * pulso * respiro * (1 + destello * 0.12) * (1 + this.#oido * 0.1) * escalaDeReaccion;
+    if (R < 0.5) {
+      ctx.clearRect(0, 0, ANCHO, ALTO);
+      return;
+    }
 
     const temblor = a.temblor * 1.6;
     const cx = ANCHO / 2 + Math.sin(t / 23) * temblor;
-    const cy = ALTO / 2 + Math.cos(t / 29) * temblor;
-    const brillo = a.brillo;
+    const cy = ALTO / 2 + Math.cos(t / 29) * temblor + Math.sin(t / 450) * 5 * this.#ladeo;
+    const brillo = Math.max(0, a.brillo + this.#oido * 0.25 + pulsoDeDespertar * 0.3 - apagon * 0.5);
 
     // Con el silencio los colores pierden saturación hacia un gris azulado.
-    const colores = this.#colores.map((c) => {
+    const colores = this.#coloresVisibles;
+    const tinte = this.#tinteGris;
+    this.#colores.forEach((c, i) => {
       const gris = ((c[0] + c[1] + c[2]) / 3) * 0.55;
-      return mezclarColor(c, [gris, gris + 4, gris + 10], a.gris);
+      tinte[0] = gris;
+      tinte[1] = gris + 4;
+      tinte[2] = gris + 10;
+      mezclarColor(c, tinte, a.gris, colores[i]);
     });
 
     ctx.clearRect(0, 0, ANCHO, ALTO);
@@ -228,7 +320,7 @@ export class Esfera {
 
     ctx.globalCompositeOperation = 'lighter';
     MANCHAS.forEach((m, i) => {
-      const ang = this.#giro * (1 + i * 0.25) * (i % 2 ? -1 : 1);
+      const ang = this.#giro * (1 + i * 0.25) * (i % 2 ? -1 : 1) + giroDeSaludo;
       const alcance = 1 + voz * 0.55;
       const ox = m.a[0] * Math.sin(fase * m.f[0] + m.fase) + m.a[1] * Math.sin(fase * m.f[1] + m.fase * 1.7);
       const oy = m.a[0] * Math.cos(fase * m.f[0] * 0.8 + m.fase) + m.a[1] * Math.cos(fase * m.f[1] + m.fase * 0.6);
@@ -288,15 +380,18 @@ export class Esfera {
     ctx.arc(cx, cy, R - 0.6, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Onda de la caricia: un anillo de luz que se expande y se apaga.
-    if (acariciada) {
-      const progreso = Math.min(1, (t - this.#inicioDeCaricia) / DURACION_CARICIA);
-      const radioOnda = Math.min(R * (1 + progreso * 0.28), Math.min(ANCHO, ALTO) / 2 - 2);
-      ctx.strokeStyle = `rgba(255,255,255,${0.7 * (1 - progreso)})`;
-      ctx.lineWidth = 2.5 * (1 - progreso) + 0.5;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radioOnda, 0, Math.PI * 2);
-      ctx.stroke();
-    }
+    // Onda de la caricia y del saludo: un anillo de luz que se expande y se apaga.
+    if (acariciada) this.#onda(cx, cy, R, Math.min(1, (t - this.#inicioDeCaricia) / DURACION_CARICIA));
+    if (saludo !== null) this.#onda(cx, cy, R, saludo);
+  }
+
+  #onda(cx, cy, R, avance) {
+    const ctx = this.#ctx;
+    const radioOnda = Math.min(R * (1 + avance * 0.28), Math.min(ANCHO, ALTO) / 2 - 2);
+    ctx.strokeStyle = `rgba(255,255,255,${0.7 * (1 - avance)})`;
+    ctx.lineWidth = 2.5 * (1 - avance) + 0.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radioOnda, 0, Math.PI * 2);
+    ctx.stroke();
   }
 }

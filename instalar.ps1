@@ -63,7 +63,8 @@ function Descargar($url, $destino, $huellaSha256 = $null) {
 }
 
 # Busca el zip de whisper.cpp para Windows (CPU) en los releases más nuevos,
-# nocturnos incluidos. Devuelve la URL y de qué release salió, o $null.
+# nocturnos incluidos. Devuelve la URL, de qué release salió y la huella SHA-256
+# que GitHub publica para el archivo (vacía si no la trae), o $null.
 function Buscar-ZipDeWhisper {
   try {
     $releases = Invoke-RestMethod -Uri 'https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=20' -Headers @{ 'User-Agent' = 'Nube-instalador' }
@@ -79,7 +80,7 @@ function Buscar-ZipDeWhisper {
     }
     # Solo se descarga de los releases del repositorio oficial.
     if ($asset -and $asset.browser_download_url.StartsWith($prefijoDeWhisper)) {
-      return @{ Url = $asset.browser_download_url; Release = $release.tag_name; Archivo = $asset.name }
+      return @{ Url = $asset.browser_download_url; Release = $release.tag_name; Archivo = $asset.name; Digest = $asset.digest }
     }
   }
   return $null
@@ -124,12 +125,20 @@ if (-not $hayWhisper) {
   if ($encontrado) {
     Write-Host "whisper.cpp: release $($encontrado.Release), archivo $($encontrado.Archivo)"
     $urlDeWhisper = $encontrado.Url
+    $huellaDeWhisper = $null
+    if ("$($encontrado.Digest)" -like 'sha256:*') {
+      $huellaDeWhisper = "$($encontrado.Digest)".Substring('sha256:'.Length).ToUpperInvariant()
+    } else {
+      Write-Host 'GitHub no publicó la huella SHA-256 de este archivo; sigo sin comprobarla.'
+    }
   } else {
     Write-Host 'No encontré un release con binarios; pruebo la dirección directa.'
     $urlDeWhisper = $urlDirectaDeWhisper
+    $huellaDeWhisper = $null
+    Write-Host 'No hay huella SHA-256 para esta dirección; sigo sin comprobarla.'
   }
   try {
-    Descargar $urlDeWhisper $zip
+    Descargar $urlDeWhisper $zip $huellaDeWhisper
   } catch {
     throw "No pude bajar whisper.cpp ($($_.Exception.Message)). Hazlo a mano: abre https://github.com/ggml-org/whisper.cpp/releases, baja whisper-bin-x64.zip de un release que lo tenga y descomprímelo en $carpetaDeWhisper. Luego vuelve a ejecutar este script."
   }

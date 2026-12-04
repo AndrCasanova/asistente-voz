@@ -154,18 +154,18 @@ function cifradorFalso(disponible = true) {
   };
 }
 
-test('la huella se guarda solo legible por el usuario y se valida al leerla', () => {
+test('la huella se guarda cifrada, solo legible por el usuario, y se valida al leerla', () => {
   const carpeta = fs.mkdtempSync(path.join(os.tmpdir(), 'voz-'));
   const archivo = path.join(carpeta, 'voz.json');
   assert.equal(leerHuella(archivo), null, 'sin archivo no hay huella');
 
-  guardarHuella({ version: 2, vector: [0.6, 0.8], muestras: [[0.6, 0.8], [0.8, 0.6]], umbral: 0.5 }, archivo);
+  guardarHuella({ version: 2, vector: [0.6, 0.8], muestras: [[0.6, 0.8], [0.8, 0.6]], umbral: 0.5 }, archivo, cifradorFalso());
   assert.equal(fs.statSync(archivo).mode & 0o777, 0o600);
-  const leida = leerHuella(archivo);
+  const leida = leerHuella(archivo, cifradorFalso());
   assert.deepEqual(leida.vector, [0.6, 0.8]);
   assert.equal(leida.muestras.length, 2);
   assert.equal(leida.umbral, 0.5);
-  assert.equal(estaCifrada(archivo), false);
+  assert.equal(estaCifrada(archivo), true);
 });
 
 test('lee la huella de la versión 1 como una sola muestra, sin umbral', () => {
@@ -174,7 +174,7 @@ test('lee la huella de la versión 1 como una sola muestra, sin umbral', () => {
   const huella = leerHuella(archivo);
   assert.deepEqual(huella.muestras, [[0.6, 0.8]]);
   assert.equal(huella.umbral, undefined);
-  guardarHuella(huella, archivo);
+  guardarHuella(huella, archivo, cifradorFalso());
   assert.equal(fs.statSync(archivo).mode & 0o777, 0o600, 'al guardar de nuevo corrige los permisos');
 });
 
@@ -190,8 +190,27 @@ test('con cifrador, el vector no queda en claro y se lee de vuelta', () => {
   assert.equal(estaCifrada(archivo), true);
   assert.deepEqual(leerHuella(archivo, cifradorFalso()), huella);
 
-  guardarHuella(huella, archivo, cifradorFalso(false));
-  assert.match(fs.readFileSync(archivo, 'utf8'), /0\.123456/, 'sin llavero queda en JSON plano');
+});
+
+test('sin llavero la huella no se guarda en claro y el archivo anterior no se toca', () => {
+  const archivo = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'voz-')), 'voz.json');
+  const huella = { version: 2, modelo: 'm', vector: [0.123456, 0.8], muestras: [[0.123456, 0.8]], umbral: 0.55 };
+  const mensaje = /No puedo cifrar tu huella de voz en este equipo; no la guardé\./;
+  assert.throws(() => guardarHuella(huella, archivo, cifradorFalso(false)), mensaje);
+  assert.throws(() => guardarHuella(huella, archivo), mensaje);
+  assert.equal(fs.existsSync(archivo), false);
+
+  guardarHuella(huella, archivo, cifradorFalso());
+  const antes = fs.readFileSync(archivo, 'utf8');
+  assert.throws(() => guardarHuella({ ...huella, vector: [1, 0] }, archivo, cifradorFalso(false)), mensaje);
+  assert.equal(fs.readFileSync(archivo, 'utf8'), antes);
+});
+
+test('una huella vieja en claro se sigue leyendo (la migración la cifra)', () => {
+  const archivo = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'voz-')), 'voz.json');
+  fs.writeFileSync(archivo, JSON.stringify({ version: 2, vector: [0.6, 0.8], muestras: [[0.6, 0.8]] }));
+  assert.deepEqual(leerHuella(archivo).vector, [0.6, 0.8]);
+  assert.equal(estaCifrada(archivo), false);
 });
 
 test('una huella que existe pero no sirve lanza un error en vez de ignorarse', () => {

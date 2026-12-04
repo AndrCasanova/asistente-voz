@@ -8,6 +8,9 @@ const TRAMOS_DE_SILENCIO = 20;
 const TRAMOS_PREVIOS = 10;
 const TRAMOS_MAXIMOS = 660;
 const UMBRAL_MINIMO = 0.012;
+// Volumen (RMS) que cuenta como nivel 1 y cuánto sigue cada tramo al anterior.
+const VOLUMEN_PLENO = 0.2;
+const SEGUIMIENTO_DEL_NIVEL = 0.3;
 
 function volumen(tramo) {
   let suma = 0;
@@ -38,6 +41,7 @@ class EntradaDeVoz {
   #hablando = false;
   #previos = [];
   #frase = [];
+  #nivel = 0;
 
   constructor({ alEmpezar, alTerminar }) {
     this.#alEmpezar = alEmpezar;
@@ -52,6 +56,12 @@ class EntradaDeVoz {
     this.#hablando = false;
     this.#previos = [];
     this.#frase = [];
+    this.#nivel = 0;
+  }
+
+  // Volumen del micrófono entre 0 y 1, suavizado; 0 si no está atento.
+  get nivel() {
+    return this.#atenta ? this.#nivel : 0;
   }
 
   async abrir() {
@@ -86,6 +96,7 @@ class EntradaDeVoz {
 
   #procesar(tramo) {
     const nivel = volumen(tramo);
+    this.#nivel += (Math.min(1, nivel / VOLUMEN_PLENO) - this.#nivel) * SEGUIMIENTO_DEL_NIVEL;
     const hayVoz = nivel > Math.max(UMBRAL_MINIMO, this.#ruido * 3);
 
     if (!this.#hablando) {

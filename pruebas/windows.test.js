@@ -245,6 +245,14 @@ test('instalar.ps1 busca whisper.cpp en la API de releases y acepta solo el repo
   assert.match(instaladorPs1, /StartsWith\(\$prefijoDeWhisper\)/);
 });
 
+test('instalar.ps1 comprueba la huella SHA-256 que GitHub publica para el zip de whisper', () => {
+  assert.match(instaladorPs1, /Digest = \$asset\.digest/);
+  assert.match(instaladorPs1, /-like 'sha256:\*'/);
+  assert.match(instaladorPs1, /Substring\('sha256:'\.Length\)\.ToUpperInvariant\(\)/);
+  assert.match(instaladorPs1, /Descargar \$urlDeWhisper \$zip \$huellaDeWhisper/);
+  assert.match(instaladorPs1, /GitHub no publicó la huella SHA-256 de este archivo; sigo sin comprobarla\./);
+});
+
 test('instalar.ps1 descarga con curl.exe y excluye las variantes cuda, cublas y vulkan', () => {
   assert.match(instaladorPs1, /curl\.exe -L --fail --retry 3/);
   assert.match(instaladorPs1, /notmatch 'cuda\|cublas\|vulkan/);

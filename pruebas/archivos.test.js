@@ -577,3 +577,118 @@ test('mover_archivo dice el nombre final si cambió y pregunta si hay varios', a
   const elegido = await varios.alResponder('el de descargas');
   assert.match(elegido.confirmar, /^¿Muevo Contrato casa\.pdf de Descargas al escritorio\?/);
 });
+
+const sistema = require('../src/main/sistema');
+
+test('esEjecutable usa la extensión real y la lista de cada sistema', () => {
+  for (const nombre of ['a.exe', 'A.BAT', 'foto.jpg.exe', 'x.ps1', 'x.js', 'x.vbs', 'x.lnk', 'x.msi', 'x.py', 'x.exe.', 'x.exe ']) {
+    assert.equal(sistema.esEjecutable(nombre, 'win32'), true, `win32 ${nombre}`);
+  }
+  for (const nombre of ['Juego.app', 'a.COMMAND', 'x.pkg', 'x.workflow', 'x.terminal', 'foto.jpg.command']) {
+    assert.equal(sistema.esEjecutable(nombre, 'darwin'), true, `darwin ${nombre}`);
+  }
+  for (const nombre of ['notas.txt', 'foto.jpg', 'informe.docx', 'exe', 'x.exe.txt', 'sin extension']) {
+    assert.equal(sistema.esEjecutable(nombre, 'win32'), false, `win32 ${nombre}`);
+    assert.equal(sistema.esEjecutable(nombre, 'darwin'), false, `darwin ${nombre}`);
+  }
+  // Cada sistema tiene lo suyo: .exe no es nada en Mac y .app no es nada en Windows.
+  assert.equal(sistema.esEjecutable('a.exe', 'darwin'), false);
+  assert.equal(sistema.esEjecutable('a.app', 'win32'), false);
+});
+
+test('abrir se niega a ejecutar un programa salvo que quien llama ya preguntó', async () => {
+  const llamadas = [];
+  const ejecutar = async (...args) => llamadas.push(args);
+  await assert.rejects(sistema.abrir('/tmp/Juego.app', { plataforma: 'darwin', ejecutar }), /es un programa/);
+  await assert.rejects(sistema.abrir('C:\\Users\\a\\x.bat', { plataforma: 'win32', cargarElectron: () => assert.fail('no debe abrir') }), /es un programa/);
+  assert.deepEqual(llamadas, []);
+  await sistema.abrir('/tmp/Juego.app', { plataforma: 'darwin', ejecutar, permitirEjecutable: true });
+  assert.deepEqual(llamadas, [['/usr/bin/open', ['/tmp/Juego.app']]]);
+});
+
+test('abrir_carpeta no ejecuta un programa sin confirmación, en Windows ni en Mac', async () => {
+  configurarLugares();
+  const casos = [
+    ['win32', 'Instalador falso.exe', 'instalador falso'],
+    ['win32', 'guion.js', 'guion'],
+    ['win32', 'foto.jpg.exe', 'foto.jpg'],
+    ['darwin', 'Programa falso.command', 'programa falso'],
+  ];
+  for (const [plataforma, nombre, dicho] of casos) {
+    fs.writeFileSync(path.join(casa, 'Downloads', nombre), 'x');
+    const abiertas = [];
+    const entorno = { plataforma, abrirRuta: async (ruta, opciones) => abiertas.push([ruta, opciones]) };
+    const resultado = await ejecutarOrden({ accion: 'abrir_carpeta', texto: dicho, lugar: 'descargas' }, entorno);
+    assert.equal(resultado.confirmar, `${nombre} es un programa. ¿Lo ejecuto? Di sí o no.`, nombre);
+    assert.deepEqual(abiertas, [], `${nombre} no se abre antes de confirmar`);
+    assert.deepEqual(await resultado.alConfirmar(), { hecho: true, frase: `Listo, ejecuté ${nombre}.` });
+    assert.deepEqual(abiertas, [[path.join(casa, 'Downloads', nombre), { permitirEjecutable: true }]]);
+  }
+});
+
+test('abrir_carpeta trata una carpeta .app de Mac como programa y un archivo con permiso de ejecución también', async () => {
+  configurarLugares();
+  fs.mkdirSync(path.join(casa, 'Downloads', 'Trampa.app'));
+  fs.writeFileSync(path.join(casa, 'Downloads', 'corre-solo'), '#!/bin/sh\n', { mode: 0o755 });
+  for (const dicho of ['trampa', 'corre-solo']) {
+    const abiertas = [];
+    const resultado = await ejecutarOrden({ accion: 'abrir_carpeta', texto: dicho, lugar: 'descargas' }, { plataforma: 'darwin', abrirRuta: async (...a) => abiertas.push(a) });
+    assert.match(resultado.confirmar, /es un programa/, dicho);
+    assert.deepEqual(abiertas, []);
+  }
+});
+
+test('abrir_carpeta abre sin preguntar lo que no es un programa', async () => {
+  configurarLugares();
+  fs.writeFileSync(path.join(casa, 'Downloads', 'apuntes simples.txt'), 'x', { mode: 0o644 });
+  const abiertas = [];
+  const resultado = await ejecutarOrden({ accion: 'abrir_carpeta', texto: 'apuntes simples', lugar: 'descargas' }, { plataforma: 'darwin', abrirRuta: async (ruta, opciones) => abiertas.push([ruta, opciones]) });
+  assert.deepEqual(resultado, { hecho: true, frase: 'Listo, abrí apuntes simples.txt.' });
+  assert.deepEqual(abiertas, [[path.join(casa, 'Downloads', 'apuntes simples.txt'), undefined]]);
+});
+
+// Crear un enlace simbólico en Windows pide permisos especiales.
+const sinEnlaces = process.platform === 'win32' ? { skip: 'crear enlaces simbólicos en Windows requiere permisos' } : {};
+
+test('un enlace simbólico que sale de las carpetas permitidas no se abre, ni se lee, ni se mueve', sinEnlaces, async () => {
+  configurarLugares();
+  const fuera = fs.mkdtempSync(path.join(os.tmpdir(), 'fuera-'));
+  fs.writeFileSync(path.join(fuera, 'secreto.txt'), 'contenido secreto');
+  fs.writeFileSync(path.join(fuera, 'otro.txt'), 'otro');
+  fs.symlinkSync(path.join(fuera, 'secreto.txt'), path.join(casa, 'Downloads', 'enlace-secreto.txt'));
+  fs.symlinkSync(fuera, path.join(casa, 'Downloads', 'carpeta-enlazada'));
+  const mensaje = 'Ese elemento apunta fuera de tus carpetas permitidas.';
+
+  const abiertas = [];
+  const entorno = { plataforma: 'darwin', abrirRuta: async (...a) => abiertas.push(a) };
+  assert.deepEqual(await ejecutarOrden({ accion: 'abrir_carpeta', texto: 'enlace-secreto.txt', lugar: 'descargas' }, entorno), { hecho: false, frase: mensaje });
+  assert.deepEqual(await ejecutarOrden({ accion: 'abrir_carpeta', texto: 'carpeta-enlazada', lugar: 'descargas' }, entorno), { hecho: false, frase: mensaje });
+  assert.deepEqual(abiertas, []);
+
+  const { moverArchivo, estaDentroDeVerdad } = require('../src/main/archivos');
+  assert.equal(estaDentroDeVerdad(path.join(casa, 'Downloads', 'enlace-secreto.txt')), false);
+  assert.equal(estaDentroDeVerdad(path.join(casa, 'Downloads', 'carpeta-enlazada', 'otro.txt')), false);
+  assert.equal(estaDentroDeVerdad(path.join(casa, 'Downloads')), true);
+  assert.equal(estaDentroDeVerdad(path.join(casa, 'Downloads', 'no-existe.txt')), false);
+
+  // Un origen dentro de una carpeta enlazada pasa el lstat pero no la ruta real.
+  assert.throws(() => moverArchivo(path.join(casa, 'Downloads', 'carpeta-enlazada', 'otro.txt'), 'documentos'), /apunta fuera de tus carpetas/);
+  assert.ok(fs.existsSync(path.join(fuera, 'otro.txt')));
+
+  // Una carpeta permitida que el usuario eligió y que es un enlace sí vale: su destino real es el que cuenta.
+  fs.symlinkSync(fuera, path.join(casa, 'Documents', 'Salida'));
+  configurarLugares({ descargas: '~/Downloads', documentos: '~/Documents', salida: '~/Documents/Salida' });
+  const origen = archivoDePrueba('Downloads', 'hacia-salida.txt');
+  assert.equal(path.dirname(moverArchivo(origen, 'salida')), path.join(casa, 'Documents', 'Salida'));
+});
+
+test('leer_archivo no llega a un documento dentro de una carpeta enlazada hacia fuera', sinEnlaces, async () => {
+  configurarLugares();
+  const fuera = fs.mkdtempSync(path.join(os.tmpdir(), 'fuera-'));
+  fs.writeFileSync(path.join(fuera, 'nota.txt'), 'contenido secreto');
+  fs.symlinkSync(fuera, path.join(casa, 'Documents', 'Diplomado', 'enlazada'));
+  const pregunta = await ejecutarOrden({ accion: 'leer_archivo', texto: 'nota', lugar: 'documentos' }, {});
+  // listarLegibles no entra en enlaces: no hay nada que leer.
+  assert.equal(pregunta.hecho, false);
+  assert.doesNotMatch(JSON.stringify(pregunta), /contenido secreto/);
+});

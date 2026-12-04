@@ -233,7 +233,10 @@ async function responder(dicho, contexto = '') {
     cola = cola
       .then(async () => {
         if (corte.signal.aborted) return;
-        avisar({ tipo: 'audio', texto, wav: await sintetizar(texto, config.tts) });
+        const wav = await sintetizar(texto, config.tts);
+        // Si la mandaron callar mientras se sintetizaba, el audio ya no sirve.
+        if (corte.signal.aborted) return;
+        avisar({ tipo: 'audio', texto, wav });
         marcar('primera voz');
       })
       .catch((error) => { falloDeVoz ??= error; });
@@ -314,6 +317,9 @@ let instalados = { ollama: [], oido: [] };
 let preferencias = {};
 let avisosDeModelos = [];
 let modelosElegidos = null;
+// Se resuelve cuando ya se eligieron los modelos; la ventana no la espera, pero
+// los turnos, Ajustes y los avisos de arranque sí.
+let modelosListos = Promise.resolve();
 
 const llmEnEsteEquipo = (() => {
   try {
@@ -677,6 +683,7 @@ async function correrTurno(entender, atender = atenderPedido) {
   corte = new AbortController();
   marcas = medir ? { inicio: performance.now() } : null;
   try {
+    await modelosListos;
     const entendido = await entender();
     if (!entendido) return;
     const { dicho, pedido, origen } = entendido;
@@ -713,15 +720,20 @@ function atenderTurno(pcm16, enConversacion) {
   if (registro) return registrarMuestra(Buffer.from(pcm16));
   return correrTurno(async () => {
     const audio = Buffer.from(pcm16);
-    const dicho = await transcribir(audio, config.stt, RAIZ);
+    // La transcripción viaja por HTTP o en otro proceso; la comprobación de la
+    // voz es síncrona, así que se hace mientras tanto. Las decisiones siguen
+    // en el mismo orden de antes.
+    const transcripcion = transcribir(audio, config.stt, RAIZ);
+    transcripcion.catch(() => {});
+    const voz = comprobarVoz(audio);
+    marcar('voz');
+    const dicho = await transcripcion;
     marcar('oído');
     const pedido = dicho ? pedidoEn(dicho, enConversacion) : null;
     if (pedido === null) {
       avisar({ tipo: 'nada', oido: config.activacion.mostrarLoOido ? dicho : '' });
       return null;
     }
-    const voz = comprobarVoz(audio);
-    marcar('voz');
     if (medir && voz.aplica) {
       console.log(`voz: ${voz.puntaje?.toFixed(2) ?? voz.motivo ?? voz.error} (umbral ${umbralDeVoz()})`);
     }
@@ -810,7 +822,8 @@ async function registrarMuestra(audio) {
 // eventos de ratón; por eso se consulta desde aquí.
 function seguirCursor() {
   let anterior = '';
-  setInterval(() => {
+  let temporizador = null;
+  const revisar = () => {
     if (!ventana || ventana.isDestroyed()) return;
     const cursor = screen.getCursorScreenPoint();
     const marco = ventana.getBounds();
@@ -819,7 +832,23 @@ function seguirCursor() {
     if (`${x},${y}` === anterior) return;
     anterior = `${x},${y}`;
     avisar({ tipo: 'cursor', x, y });
-  }, 33);
+  };
+  // Con la ventana oculta o minimizada nadie ve hacia dónde mira el personaje.
+  const reanudar = () => {
+    if (temporizador || ventana.isDestroyed() || !ventana.isVisible() || ventana.isMinimized()) return;
+    anterior = '';
+    temporizador = setInterval(revisar, 33);
+  };
+  const pausar = () => {
+    clearInterval(temporizador);
+    temporizador = null;
+  };
+  ventana.on('hide', pausar);
+  ventana.on('minimize', pausar);
+  ventana.on('show', reanudar);
+  ventana.on('restore', reanudar);
+  ventana.on('closed', pausar);
+  reanudar();
 }
 
 function crearVentana() {
@@ -848,38 +877,51 @@ function crearVentana() {
   ventana.loadFile(path.join(RAIZ, 'src', 'renderer', 'index.html'));
   ventana.webContents.once('did-finish-load', () => {
     avisar({ tipo: 'activacion', ...config.activacion });
-    if (destinoDeImagenes.error) {
-      avisar({ tipo: 'error', texto: `Imágenes desactivadas: Draw Things ${destinoDeImagenes.error}` });
-    } else if (!destinoDeImagenes.local) {
-      avisar({ tipo: 'aviso', texto: `Las imágenes que pidas se crean en ${destinoDeImagenes.servidor}.` });
-    }
-    if (carpetasRechazadas.length) {
-      const detalle = carpetasRechazadas.map(({ nombre, motivo }) => `"${nombre}" ${motivo}`).join('; ');
-      avisar({ tipo: 'error', texto: `Ignoré estas carpetas de config.json: ${detalle}.` });
-    }
-    for (const texto of avisosDeModelos) avisar({ tipo: 'error', texto });
-    try {
-      const { local, servidor } = destinoDelModelo(config.llm.baseUrl);
-      if (!local) avisar({ tipo: 'aviso', texto: `Lo que le digas a ${config.nombre} se envía a ${servidor}.` });
-      modeloLocal = local;
-      prepararConversacion();
-    } catch (error) {
-      avisar({ tipo: 'error', texto: error.message });
-    }
-    if (huellaIlegible && config.voz.verificar !== 'nunca') {
-      avisar({ tipo: 'error', texto: 'No pude leer tu huella de voz. Vuelve a registrarla con «Mi voz».' });
-    }
-    if (huella && config.voz.verificar !== 'nunca') {
-      try {
-        obtenerExtractor();
-      } catch (error) {
-        avisar({ tipo: 'error', texto: `No puedo reconocer tu voz: ${error.message} Las órdenes habladas quedan bloqueadas; escríbelas.` });
-      }
-    }
-    comprobarModelo(config.stt, RAIZ)
-      .then(() => arrancarServidor(config.stt, RAIZ))
-      .catch((error) => avisar({ tipo: 'error', texto: error.message }));
+    modelosListos.then(avisosDeArranque, (error) => avisar({ tipo: 'error', texto: error.message }));
   });
+}
+
+// El registro solo se empieza con el botón "Mi voz": una frase hablada no
+// puede iniciarlo, porque entonces cualquiera registraría su propia voz.
+const AVISO_SIN_HUELLA = 'Todavía no registraste tu voz: cualquiera que hable cerca puede darme órdenes. Toca «Mi voz» para registrarla.';
+
+function avisosDeArranque() {
+  if (destinoDeImagenes.error) {
+    avisar({ tipo: 'error', texto: `Imágenes desactivadas: Draw Things ${destinoDeImagenes.error}` });
+  } else if (!destinoDeImagenes.local) {
+    avisar({ tipo: 'aviso', texto: `Las imágenes que pidas se crean en ${destinoDeImagenes.servidor}.` });
+  }
+  if (carpetasRechazadas.length) {
+    const detalle = carpetasRechazadas.map(({ nombre, motivo }) => `"${nombre}" ${motivo}`).join('; ');
+    avisar({ tipo: 'error', texto: `Ignoré estas carpetas de config.json: ${detalle}.` });
+  }
+  for (const texto of avisosDeModelos) avisar({ tipo: 'error', texto });
+  try {
+    const { local, servidor } = destinoDelModelo(config.llm.baseUrl);
+    if (!local) avisar({ tipo: 'aviso', texto: `Lo que le digas a ${config.nombre} se envía a ${servidor}.` });
+    modeloLocal = local;
+    prepararConversacion();
+  } catch (error) {
+    avisar({ tipo: 'error', texto: error.message });
+  }
+  if (huellaIlegible && config.voz.verificar !== 'nunca') {
+    avisar({ tipo: 'error', texto: 'No pude leer tu huella de voz. Vuelve a registrarla con «Mi voz».' });
+  }
+  // Sin huella, cualquier voz que llegue al micrófono puede dar órdenes y
+  // confirmarlas. Quien eligió verificar "nunca" ya lo decidió.
+  if (!huella && !huellaIlegible && config.voz.verificar !== 'nunca') {
+    avisar({ tipo: 'aviso', texto: AVISO_SIN_HUELLA });
+  }
+  if (huella && config.voz.verificar !== 'nunca') {
+    try {
+      obtenerExtractor();
+    } catch (error) {
+      avisar({ tipo: 'error', texto: `No puedo reconocer tu voz: ${error.message} Las órdenes habladas quedan bloqueadas; escríbelas.` });
+    }
+  }
+  comprobarModelo(config.stt, RAIZ)
+    .then(() => arrancarServidor(config.stt, RAIZ))
+    .catch((error) => avisar({ tipo: 'error', texto: error.message }));
 }
 
 function vieneDeLaVentana(evento) {
@@ -891,12 +933,25 @@ function vieneDeAjustes(evento) {
 }
 
 app.whenReady().then(async () => {
+  // Elegir los modelos (GPU, Ollama, disco) tarda; corre mientras se pide el
+  // permiso del micrófono y se abre la ventana.
+  modelosListos = decidirModelos();
+  modelosListos.catch(() => {});
   cargarHuella();
   // Solo el micrófono, y solo para la ventana del personaje. La cámara no.
   session.defaultSession.setPermissionRequestHandler((contenido, permiso, decidir, detalles) => {
     const pideCamara = detalles.mediaTypes?.includes('video') ?? false;
     decidir(permiso === 'media' && !pideCamara && Boolean(ventana) && contenido === ventana.webContents);
   });
+  // Electron también consulta los permisos sin pedirlos (por ejemplo, al listar
+  // dispositivos); sin este manejador esas consultas se contestan con sí.
+  // `contenido` puede ser null cuando no hay una página detrás de la consulta.
+  session.defaultSession.setPermissionCheckHandler((contenido, permiso, _origen, detalles) => {
+    const pideCamara = detalles?.mediaType === 'video';
+    return permiso === 'media' && !pideCamara && Boolean(ventana) && contenido !== null && contenido === ventana.webContents;
+  });
+  // Ni USB, ni HID, ni puertos serie: la app no usa ningún dispositivo.
+  session.defaultSession.setDevicePermissionHandler(() => false);
   if (process.platform === 'darwin') await systemPreferences.askForMediaAccess('microphone');
 
   ipcMain.on('turno', (evento, pcm16, enConversacion) => {
@@ -937,14 +992,17 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('ajustes-leer', async (evento) => {
     if (!vieneDeAjustes(evento)) return null;
+    await modelosListos;
     return estadoDeAjustes();
   });
   ipcMain.handle('ajustes-guardar', async (evento, datos) => {
     if (!vieneDeAjustes(evento)) return null;
+    await modelosListos;
     return guardarAjustes(datos);
   });
   ipcMain.handle('ajustes-instalar', async (evento, nombre) => {
     if (!vieneDeAjustes(evento)) return null;
+    await modelosListos;
     return instalarModelo(nombre);
   });
   ipcMain.handle('ajustes-cancelar', async (evento) => {
@@ -964,7 +1022,6 @@ app.whenReady().then(async () => {
     const [x, y] = ventana.getPosition();
     ventana.setPosition(Math.round(x + dx), Math.round(y + dy));
   });
-  await decidirModelos();
   crearVentana();
   seguirCursor();
 });

@@ -142,17 +142,14 @@ function estaCifrada(archivo = ARCHIVO) {
   return leerJson(archivo)?.cifrado === true;
 }
 
+// La huella identifica a quien da las órdenes: no se guarda en claro. Sin
+// llavero se rechaza en vez de dejarla legible por cualquier programa del usuario.
 function guardarHuella(huella, archivo = ARCHIVO, cifrador = null) {
-  const contenido = cifrador?.disponible()
-    ? { version: 2, cifrado: true, datos: cifrador.cifrar(JSON.stringify(huella)).toString('base64') }
-    : huella;
+  if (!cifrador?.disponible()) throw new Error('No puedo cifrar tu huella de voz en este equipo; no la guardé.');
+  const contenido = { version: 2, cifrado: true, datos: cifrador.cifrar(JSON.stringify(huella)).toString('base64') };
   fs.writeFileSync(archivo, `${JSON.stringify(contenido)}\n`, { mode: 0o600 });
   // writeFileSync no cambia los permisos de un archivo que ya existía.
   fs.chmodSync(archivo, 0o600);
-}
-
-function borrarHuella(archivo = ARCHIVO) {
-  fs.rmSync(archivo, { force: true });
 }
 
 // Compara una frase con la huella guardada. `puntaje` va de -1 a 1 y es el
@@ -236,7 +233,6 @@ module.exports = {
   leerHuella,
   estaCifrada,
   guardarHuella,
-  borrarHuella,
   similitud,
   promedio,
 };

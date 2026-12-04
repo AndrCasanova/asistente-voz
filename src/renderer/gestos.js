@@ -14,6 +14,8 @@
 // usan los animadores para que el movimiento se propague como un látigo, y
 // sirve igual dentro de un gesto que al pasar de uno a otro.
 
+import { pasoSuave } from './suavizado.js';
+
 const BRAZO = ['UpperArm', 'LowerArm', 'Hand'];
 const DEDOS = ['Index', 'Middle', 'Ring', 'Little'];
 // Cuánto se dobla cada falange respecto a la curvatura del dedo.
@@ -77,8 +79,7 @@ function azar(n) {
 
 // Sube de 0 a 1 entre desde y hasta, arrancando y frenando despacio.
 function suave(x, desde, hasta) {
-  const u = Math.min(1, Math.max(0, (x - desde) / (hasta - desde)));
-  return u * u * (3 - 2 * u);
+  return pasoSuave((x - desde) / (hasta - desde));
 }
 
 // Mezcla dos poses completas, o dos números o vectores, con k entre 0 y 1.

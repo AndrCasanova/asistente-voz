@@ -12,4 +12,4 @@ function leerConfiguracion(raiz) {
   return JSON.parse(fs.readFileSync(rutaDeConfiguracion(raiz), 'utf8'));
 }
 
-module.exports = { leerConfiguracion, rutaDeConfiguracion };
+module.exports = { leerConfiguracion };

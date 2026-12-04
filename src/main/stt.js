@@ -9,6 +9,7 @@ const { rutaTemporal } = require('./temporal');
 const ejecutar = promisify(execFile);
 
 const ESPERA_DE_ARRANQUE = 30_000;
+const ESPERA_ENTRE_REINTENTOS = 60_000;
 
 // En Windows whisper.cpp no se instala con un gestor de paquetes: instalar.ps1
 // lo descarga a herramientas/whisper (el zip a veces trae una carpeta Release).
@@ -27,6 +28,9 @@ const instalador = (plataforma = process.platform) => (plataforma === 'win32' ? 
 // carga una vez y se queda esperando, así que cada transcripción solo paga el
 // tiempo de transcribir. Si no está instalado, se sigue usando whisper-cli.
 let servidor = null;
+// Instante del último arranque intentado; 0 si nunca se intentó o si el
+// servidor está desactivado en la configuración.
+let ultimoIntento = 0;
 
 function pausa(ms) {
   return new Promise((resolver) => setTimeout(resolver, ms));
@@ -36,6 +40,7 @@ async function arrancarServidor(stt, raiz) {
   detenerServidor();
   const nombre = stt.servidor ?? 'whisper-server';
   if (!nombre) return false;
+  ultimoIntento = Date.now();
   const binario = resolverBinario(nombre, raiz);
   const puerto = stt.puerto ?? 8178;
   const direccion = `http://127.0.0.1:${puerto}`;
@@ -71,12 +76,16 @@ function detenerServidor() {
   servidor = null;
 }
 
-async function transcribirConServidor(pcm16) {
+// Un servidor colgado no debe dejar al asistente sin oír: pasado el tiempo,
+// la frase va por whisper-cli.
+const ESPERA_DEL_SERVIDOR = 60_000;
+
+async function transcribirConServidor(pcm16, espera = ESPERA_DEL_SERVIDOR) {
   const formulario = new FormData();
   formulario.append('file', new Blob([envolverEnWav(pcm16)], { type: 'audio/wav' }), 'oido.wav');
   formulario.append('response_format', 'json');
   formulario.append('temperature', '0');
-  const respuesta = await fetch(`${servidor.direccion}/inference`, { method: 'POST', body: formulario });
+  const respuesta = await fetch(`${servidor.direccion}/inference`, { method: 'POST', body: formulario, signal: AbortSignal.timeout(espera) });
   if (!respuesta.ok) throw new Error(`whisper-server respondió ${respuesta.status}`);
   const { text } = await respuesta.json();
   return limpiarTranscripcion(text ?? '');
@@ -102,10 +111,16 @@ async function transcribirConCli(pcm16, stt, raiz) {
   }
 }
 
-async function transcribir(pcm16, stt, raiz) {
+// Si el servidor murió o no llegó a arrancar, se reintenta en el turno
+// siguiente, como mucho una vez por minuto, antes de caer al camino lento.
+async function transcribir(pcm16, stt, raiz, { ahora = Date.now, arrancar = arrancarServidor, esperaDelServidor = ESPERA_DEL_SERVIDOR } = {}) {
+  if (!servidor && ultimoIntento && (stt.servidor ?? 'whisper-server') && ahora() - ultimoIntento >= ESPERA_ENTRE_REINTENTOS) {
+    ultimoIntento = ahora();
+    await arrancar(stt, raiz).catch(() => false);
+  }
   if (servidor) {
     try {
-      return await transcribirConServidor(pcm16);
+      return await transcribirConServidor(pcm16, esperaDelServidor);
     } catch {
       // Si el servidor se cayó o respondió mal, esta frase no se pierde: va
       // por el camino lento y las siguientes también.

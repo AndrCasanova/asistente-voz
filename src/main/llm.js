@@ -16,7 +16,7 @@ async function pedir(cuerpo, llm, corte) {
       signal: corte,
     });
   } catch (error) {
-    if (error.name === 'AbortError') throw error;
+    if (error.name === 'AbortError' || error.name === 'TimeoutError') throw error;
     const causa = error.cause?.code || error.cause?.errors?.[0]?.code || error.message;
     const sinModelo = new Error(`No pude conectar con el modelo en ${llm.baseUrl} (${causa}).`);
     sinModelo.code = 'SIN_MODELO';
@@ -63,8 +63,26 @@ async function* conversar(mensajes, llm, corte) {
 // Devuelve el texto tal cual lo escribió el modelo. El esquema obliga a los
 // servidores que lo soportan a producir JSON válido; los que no, lo ignoran,
 // así que quien llama debe validar igual.
-async function pedirJSON(mensajes, esquema, llm, corte, tokensMaximos = 60) {
-  const respuesta = await pedir(
+// La primera petición puede incluir la carga del modelo, que tarda; pasado
+// este tiempo es mejor fallar que dejar al asistente colgado. La conversación
+// en streaming no lleva límite: la corta el usuario.
+const ESPERA_MAXIMA_DE_RESPUESTA = 120_000;
+
+// Pide una respuesta completa (no en streaming) y devuelve su texto.
+async function pedirCompleto(cuerpo, llm, corte, esperaMaxima) {
+  const limite = AbortSignal.timeout(esperaMaxima);
+  try {
+    const respuesta = await pedir(cuerpo, llm, corte ? AbortSignal.any([corte, limite]) : limite);
+    const resultado = await respuesta.json();
+    return resultado.choices?.[0]?.message?.content ?? '';
+  } catch (error) {
+    if (error.name !== 'TimeoutError') throw error;
+    throw new Error(`El modelo no respondió en ${Math.round(esperaMaxima / 1000)} segundos.`);
+  }
+}
+
+async function pedirJSON(mensajes, esquema, llm, corte, tokensMaximos = 60, esperaMaxima = ESPERA_MAXIMA_DE_RESPUESTA) {
+  return pedirCompleto(
     {
       messages: mensajes,
       temperature: 0,
@@ -74,9 +92,8 @@ async function pedirJSON(mensajes, esquema, llm, corte, tokensMaximos = 60) {
     },
     llm,
     corte,
+    esperaMaxima,
   );
-  const cuerpo = await respuesta.json();
-  return cuerpo.choices?.[0]?.message?.content ?? '';
 }
 
 // Hace que el modelo lea estos mensajes y los deje en caché, pidiéndole una
@@ -87,10 +104,8 @@ async function precalentar(mensajes, llm) {
 
 // Pide un texto largo de una vez, sin ir leyéndolo por partes: lo usa la
 // redacción de documentos, que se guarda entero y no se dice en voz alta.
-async function redactar(mensajes, llm, corte, tokensMaximos) {
-  const respuesta = await pedir({ messages: mensajes, temperature: 0.5, max_tokens: tokensMaximos }, llm, corte);
-  const cuerpo = await respuesta.json();
-  return cuerpo.choices?.[0]?.message?.content ?? '';
+async function redactar(mensajes, llm, corte, tokensMaximos, esperaMaxima = ESPERA_MAXIMA_DE_RESPUESTA) {
+  return pedirCompleto({ messages: mensajes, temperature: 0.5, max_tokens: tokensMaximos }, llm, corte, esperaMaxima);
 }
 
 // Ollama también habla su formato propio, que es el único donde se puede pedir

@@ -33,7 +33,31 @@ function rutaDeWindows(subruta, entorno = process.env) {
 
 const electron = () => require('electron');
 
-async function abrir(ruta, { plataforma = process.platform, ejecutar = correr, cargarElectron = electron } = {}) {
+// Lo que el sistema ejecuta al abrirlo, en vez de mostrarlo. Windows lanza
+// scripts con Windows Script Host y accesos directos; macOS, paquetes y
+// archivos .command en Terminal.
+const EJECUTABLES = {
+  win32: new Set(
+    'exe com bat cmd ps1 psm1 vbs vbe js jse wsf wsh msi msp scr pif lnk hta cpl jar py pyw reg appref-ms application'.split(' '),
+  ),
+  darwin: new Set('app command tool terminal pkg mpkg workflow action jar'.split(' ')),
+};
+
+// Por la extensión real: "foto.jpg.exe" es un .exe. Windows ignora los puntos
+// y espacios del final, así que "x.exe." también lo es. Fuera de Windows se usa
+// la lista de macOS, que es el otro sistema que se admite.
+function esEjecutable(nombre, plataforma = process.platform) {
+  const lista = plataforma === 'win32' ? EJECUTABLES.win32 : EJECUTABLES.darwin;
+  const limpio = plataforma === 'win32' ? String(nombre).replace(/[. ]+$/, '') : String(nombre);
+  const extension = path.extname(limpio).slice(1).toLowerCase();
+  return lista.has(extension);
+}
+
+// `permitirEjecutable` solo lo pasa quien ya le preguntó al usuario.
+async function abrir(ruta, { plataforma = process.platform, ejecutar = correr, cargarElectron = electron, permitirEjecutable = false } = {}) {
+  if (!permitirEjecutable && esEjecutable(path.basename(ruta), plataforma)) {
+    throw new Error(`${path.basename(ruta)} es un programa y no lo abro sin preguntarte.`);
+  }
   if (plataforma !== 'win32') {
     await ejecutar(OPEN, [ruta]);
     return;
@@ -71,4 +95,4 @@ async function abrirCorreo(url, { plataforma = process.platform, ejecutar = corr
   await cargarElectron().shell.openExternal(url);
 }
 
-module.exports = { disponible, motivoNoDisponible, rutaDeWindows, abrir, abrirComoTexto, abrirEnNavegador, abrirCorreo };
+module.exports = { esEjecutable, disponible, motivoNoDisponible, rutaDeWindows, abrir, abrirComoTexto, abrirEnNavegador, abrirCorreo };

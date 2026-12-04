@@ -6,6 +6,18 @@ const path = require('node:path');
 const RENDERER = path.join(__dirname, '..', 'src', 'renderer');
 const cargar = () => import(path.join(RENDERER, 'gestos.js'));
 
+// Con una instancia nueva por prueba, sin historial de las anteriores. Se
+// reposa medio segundo y luego se pasa al caso, para que el retraso de cada
+// articulación (hasta 0,16 s) ya haya pasado cuando se mira la pose.
+async function poseTras(caso, hasta) {
+  const { crearBrazos } = await cargar();
+  const brazos = crearBrazos();
+  for (let t = 0; t < 0.5; t += 0.05) brazos({ estado: 'reposo', t });
+  let pose;
+  for (let t = 0.5; t <= hasta + 1e-9; t += 0.05) pose = brazos({ ...caso, t });
+  return pose;
+}
+
 const CASOS = [
   { estado: 'reposo' },
   { estado: 'hablando', voz: 0.8 },
@@ -48,23 +60,20 @@ test('al hablar las manos no se cruzan delante del cuerpo', async () => {
 });
 
 test('el saludo levanta el antebrazo y el resto no', async () => {
-  const { poseDeBrazos } = await cargar();
-  const saludo = poseDeBrazos({ estado: 'reposo', t: 1, saludo: true });
-  const quieta = poseDeBrazos({ estado: 'reposo', t: 1 });
+  const saludo = await poseTras({ estado: 'reposo', saludo: true }, 2);
+  const quieta = await poseTras({ estado: 'reposo' }, 2);
   assert.ok(saludo.rightLowerArm[2] < -1.8);
   assert.ok(quieta.rightLowerArm[2] === 0);
 });
 
 test('al festejar sube las dos manos, aunque esté pensando', async () => {
-  const { poseDeBrazos } = await cargar();
-  const pose = poseDeBrazos({ estado: 'pensando', t: 2, festejo: true });
+  const pose = await poseTras({ estado: 'pensando', festejo: true }, 2);
   assert.ok(pose.rightLowerArm[2] < -1.8);
   assert.ok(pose.leftLowerArm[2] > 1.8);
 });
 
 test('enojada cruza los brazos también mientras habla', async () => {
-  const { poseDeBrazos } = await cargar();
-  const pose = poseDeBrazos({ estado: 'hablando', t: 2, voz: 1, enojo: true });
+  const pose = await poseTras({ estado: 'hablando', voz: 1, enojo: true }, 2);
   assert.ok(pose.rightUpperArm[1] > 1.2 && pose.rightLowerArm[1] >= 2);
   assert.ok(pose.leftUpperArm[1] < -1.1 && pose.leftLowerArm[1] <= -1.9);
 });

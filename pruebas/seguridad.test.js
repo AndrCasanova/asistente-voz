@@ -258,3 +258,50 @@ test('lo personal no se sube al repositorio', () => {
   assert.equal(ejemplo.usuario, '');
 });
 
+
+test('las tres páginas niegan objetos, <base> y formularios', () => {
+  for (const nombre of ['index.html', 'ajustes.html', 'visor.html']) {
+    const pagina = fs.readFileSync(path.join(RAIZ, 'src/renderer', nombre), 'utf8');
+    const politica = pagina.match(/Content-Security-Policy" content="([^"]+)"/)[1];
+    for (const directiva of ["object-src 'none'", "base-uri 'none'", "form-action 'none'"]) {
+      assert.ok(politica.split(/;\s*/).includes(directiva), `${nombre}: falta ${directiva}`);
+    }
+  }
+});
+
+test('los permisos de la sesión solo conceden el micrófono a la ventana principal, y no hay dispositivos', () => {
+  const principal = fs.readFileSync(path.join(RAIZ, 'src/main/main.js'), 'utf8');
+  assert.match(principal, /session\.defaultSession\.setPermissionRequestHandler\(/);
+  const consulta = principal.slice(principal.indexOf('setPermissionCheckHandler'), principal.indexOf('setDevicePermissionHandler'));
+  assert.ok(consulta.length > 0, 'falta setPermissionCheckHandler');
+  assert.match(consulta, /permiso === 'media'/);
+  assert.match(consulta, /contenido !== null/, 'webContents puede ser null');
+  assert.match(consulta, /contenido === ventana\.webContents/);
+  assert.match(consulta, /mediaType === 'video'/);
+  assert.match(principal, /setDevicePermissionHandler\(\(\) => false\)/);
+});
+
+test('Electron está en la última versión de la serie 45 con parches de seguridad', () => {
+  const { dependencies, devDependencies } = JSON.parse(fs.readFileSync(path.join(RAIZ, 'package.json'), 'utf8'));
+  const version = { ...dependencies, ...devDependencies }.electron;
+  const [, mayor, menor, parche] = version.match(/^\^(\d+)\.(\d+)\.(\d+)$/);
+  assert.equal(mayor, '45');
+  assert.ok(Number(menor) > 4 || (Number(menor) === 4 && Number(parche) >= 1), `electron ${version}`);
+});
+
+test('sin huella de voz se avisa al arrancar, salvo que el usuario haya elegido no verificar', () => {
+  const principal = fs.readFileSync(path.join(RAIZ, 'src/main/main.js'), 'utf8');
+  const inicio = principal.indexOf('function avisosDeArranque');
+  const arranque = principal.slice(inicio, principal.indexOf('comprobarModelo(config.stt', inicio));
+  assert.match(arranque, /if \(!huella && !huellaIlegible && config\.voz\.verificar !== 'nunca'\) \{\n\s+avisar\(\{ tipo: 'aviso', texto: AVISO_SIN_HUELLA \}\);/);
+  assert.match(principal, /const AVISO_SIN_HUELLA = 'Todavía no registraste tu voz: cualquiera que hable cerca puede darme órdenes\. Toca «Mi voz» para registrarla\.';/);
+  // «Mi voz» es el botón que existe; no hay una frase que inicie el registro.
+  assert.match(fs.readFileSync(path.join(RAIZ, 'src/renderer/app.js'), 'utf8'), /'Mi voz'/);
+});
+
+test('una voz no registrada no puede cifrarse sin llavero: el error de guardarHuella llega al usuario', () => {
+  const principal = fs.readFileSync(path.join(RAIZ, 'src/main/main.js'), 'utf8');
+  const registro = principal.slice(principal.indexOf('async function registrarMuestra'), principal.indexOf('// El cursor casi siempre'));
+  assert.match(registro, /guardarHuella\(nueva, undefined, cifrador\);/);
+  assert.match(registro, /catch \(error\) \{\n\s+terminarRegistro\(`No pude registrar tu voz: \$\{error\.message\}`\);/);
+});

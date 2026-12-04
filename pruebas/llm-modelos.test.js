@@ -150,3 +150,43 @@ test('descargarModelo respeta la señal de cancelación', async () => {
     globalThis.fetch = original;
   }
 });
+
+const { pedirJSON, redactar, conversar } = require('../src/main/llm');
+
+// Un fetch que nunca responde y solo termina cuando se aborta su señal.
+function fetchColgado(senales) {
+  return (url, opciones = {}) => new Promise((_, rechazar) => {
+    senales.push(opciones.signal);
+    opciones.signal?.addEventListener('abort', () => rechazar(opciones.signal.reason));
+  });
+}
+
+test('pedirJSON y redactar dejan de esperar al modelo pasado su límite', async () => {
+  const original = globalThis.fetch;
+  const senales = [];
+  globalThis.fetch = fetchColgado(senales);
+  // El temporizador de AbortSignal.timeout no mantiene vivo el proceso.
+  const vivo = setInterval(() => {}, 20);
+  try {
+    await assert.rejects(pedirJSON([], {}, llm, undefined, 60, 50), /El modelo no respondió en \d+ segundos/);
+    await assert.rejects(redactar([], llm, undefined, 100, 50), /El modelo no respondió/);
+    assert.ok(senales.every(Boolean), 'las dos peticiones llevan señal');
+
+    // Si el usuario cancela antes, sigue siendo una cancelación y no un tiempo vencido.
+    const cancelar = new AbortController();
+    const pendiente = assert.rejects(pedirJSON([], {}, llm, cancelar.signal, 60, 10_000), (error) => error.name === 'AbortError');
+    cancelar.abort();
+    await pendiente;
+  } finally {
+    clearInterval(vivo);
+    globalThis.fetch = original;
+  }
+});
+
+test('el límite por defecto es de 120 segundos y la conversación en streaming no lleva ninguno', () => {
+  const fuente = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src', 'main', 'llm.js'), 'utf8');
+  assert.match(fuente, /ESPERA_MAXIMA_DE_RESPUESTA = 120_000/);
+  const cuerpo = fuente.slice(fuente.indexOf('async function* conversar'), fuente.indexOf('async function* conversar') + 400);
+  assert.doesNotMatch(cuerpo, /timeout|TimeoutError/i);
+  assert.equal(typeof conversar, 'function');
+});

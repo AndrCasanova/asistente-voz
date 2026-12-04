@@ -48,3 +48,37 @@ test('la esfera ofrece la API del personaje y reemplaza al dibujo 2D', () => {
   const app = fs.readFileSync(path.join(RENDERER, 'app.js'), 'utf8');
   assert.doesNotMatch(app, /personaje2d|Personaje2D/);
 });
+
+test('la esfera reacciona como el modelo 3D: despertar, ladear, saludar, saltar y entrar', () => {
+  const codigo = fs.readFileSync(path.join(RENDERER, 'esfera.js'), 'utf8');
+  for (const metodo of ['despertar', 'ladear', 'saludar', 'saltar', 'entrar', 'fallar']) {
+    assert.match(codigo, new RegExp(`\\n  ${metodo}\\(`), metodo);
+  }
+  assert.match(codigo, /nivelDeEscucha = \(\) => 0/);
+  assert.match(codigo, /PAUSA_ENTRE_SALTOS = 20000/);
+  assert.doesNotMatch(codigo, /const (acercar|suave) =/);
+});
+
+test('el modelo 3D no guarda copias del suavizado', () => {
+  const codigo = fs.readFileSync(path.join(RENDERER, 'personaje3d.js'), 'utf8');
+  assert.doesNotMatch(codigo, /\nfunction (acercar|suave)\(/);
+  assert.match(codigo, /from '\.\/suavizado\.js'/);
+  for (const metodo of ['despertar', 'fallar', 'ladear']) {
+    assert.match(codigo, new RegExp(`\\n  ${metodo}\\(`), metodo);
+  }
+});
+
+test('app.js llama a los personajes solo si tienen el método', () => {
+  const app = fs.readFileSync(path.join(RENDERER, 'app.js'), 'utf8');
+  assert.match(app, /typeof uno\[metodo\] === 'function'/);
+  assert.doesNotMatch(app, /modelo3d/);
+  assert.match(app, /esfera\.nivelDeEscucha = /);
+  assert.match(app, /modelo\.nivelDeEscucha = /);
+});
+
+test('mezclarColor con destino escribe ahí sin crear otro arreglo', async () => {
+  const { mezclarColor } = await cargar();
+  const destino = [0, 0, 0];
+  assert.equal(mezclarColor([0, 100, 200], [100, 100, 0], 0.5, destino), destino);
+  assert.deepEqual(destino, [50, 100, 100]);
+});

@@ -16,18 +16,28 @@ const salida = new SalidaDeAudio();
 // esfera sale de la lista. `personaje.metodo(...)` se lo pasa a quien quede.
 const personajes = [];
 let esfera = null;
+// La esfera puede terminar de cargar después de que ya se pidió la entrada.
+let debeEntrar = false;
 import('./esfera.js').then(({ Esfera }) => {
   esfera = new Esfera(document.getElementById('personaje'));
   esfera.nivelDeVoz = () => salida.nivel();
+  esfera.nivelDeEscucha = () => entrada.nivel;
   esfera.ponerEstado(estadoVisible);
-  if (escena.classList.contains('con-modelo')) esfera.pausar();
-  else personajes.push(esfera);
+  if (escena.classList.contains('con-modelo')) {
+    esfera.pausar();
+  } else {
+    personajes.push(esfera);
+    if (debeEntrar) esfera.entrar();
+  }
 });
+// Cada personaje ofrece solo las reacciones que le tocan: la esfera no tiene
+// todo lo del modelo 3D ni al revés.
 const personaje = new Proxy({}, {
-  get: (_, metodo) => (...datos) => personajes.forEach((uno) => uno[metodo](...datos)),
+  get: (_, metodo) => (...datos) => personajes.forEach((uno) => {
+    if (typeof uno[metodo] === 'function') uno[metodo](...datos);
+  }),
 });
 let estadoVisible = 'reposo';
-let modelo3d = null;
 
 const SALUDO = /\b(hola|holi|buenas|buenos d[ií]as|hey)\b/i;
 
@@ -36,8 +46,11 @@ async function montarModelo() {
   if (!bytes) return null;
   const { Personaje3D } = await import('./personaje3d.js');
   const lienzo = document.getElementById('modelo');
-  const modelo = await Personaje3D.crear(lienzo, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
+  // Solo se copia si los bytes son un trozo de un búfer más grande, que es lo raro.
+  const ocupaTodo = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength;
+  const modelo = await Personaje3D.crear(lienzo, ocupaTodo ? bytes.buffer : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
   modelo.nivelDeVoz = () => salida.nivel();
+  modelo.nivelDeEscucha = () => entrada.nivel;
   modelo.ponerEstado(estadoVisible);
   personajes.push(modelo);
   if (esfera) {
@@ -70,6 +83,14 @@ let callada = false;
 let escribiendo = false;
 // Durante el registro de voz escucha sin la frase de activación.
 let registrando = false;
+// Si el turno en curso lo abrió la frase de activación, al transcribirla se
+// despierta.
+let despiertaPorFrase = false;
+// Cada cambio de emoción sube la cuenta: la tristeza tras un error solo se
+// retira si nadie puso otra emoción mientras tanto.
+let versionDeEmocion = 0;
+const DURACION_DE_LA_TRISTEZA = 2500;
+const PREGUNTA = /\?[\s"'»)\]]*$/;
 
 function conversando() {
   return registrando || !activacion.frase || performance.now() < atentaHasta;
@@ -93,6 +114,20 @@ function ponerEstado(estado) {
   entrada.atenta = estado === 'reposo' || estado === 'atenta' || estado === 'escuchando';
 }
 
+function ponerEmocion(emocion) {
+  versionDeEmocion++;
+  personaje.ponerEmocion(emocion);
+}
+
+function reaccionarAlError() {
+  ponerEmocion('triste');
+  const version = versionDeEmocion;
+  personaje.fallar();
+  setTimeout(() => {
+    if (version === versionDeEmocion) ponerEmocion('neutral');
+  }, DURACION_DE_LA_TRISTEZA);
+}
+
 function empezarTurno() {
   enTurno = true;
   callada = false;
@@ -105,7 +140,8 @@ function descansar() {
   mensaje.disabled = false;
   if (escribiendo) mensaje.focus();
   escribiendo = false;
-  personaje.ponerEmocion('neutral');
+  ponerEmocion('neutral');
+  personaje.ladear(false);
   clearTimeout(finDeAtencion);
   if (hablo) atentaHasta = performance.now() + activacion.segundosDeConversacion * 1000;
   hablo = false;
@@ -127,6 +163,7 @@ const entrada = new EntradaDeVoz({
   },
   alTerminar: (pcm16) => {
     empezarTurno();
+    despiertaPorFrase = !fraseParaElla && Boolean(activacion.frase);
     // Sin conversación abierta no se sabe si le hablan a ella hasta transcribir,
     // así que deja de escuchar sin cambiar de cara.
     if (fraseParaElla) ponerEstado('pensando');
@@ -161,15 +198,17 @@ window.asistente.alRecibir((evento) => {
       mostrar(evento.texto);
       break;
     case 'pausar-dibujo':
-      (modelo3d ?? esfera)?.pausar();
+      personaje.pausar();
       break;
     case 'reanudar-dibujo':
-      (modelo3d ?? esfera)?.reanudar();
+      personaje.reanudar();
       break;
     case 'transcripcion':
       ponerEstado('pensando');
       mostrar(`${evento.ajena ? 'Voz no reconocida' : 'Tú'}: ${evento.texto}`);
-      if (!evento.ajena && SALUDO.test(evento.texto)) modelo3d?.saludar();
+      if (!evento.ajena && despiertaPorFrase) personaje.despertar();
+      despiertaPorFrase = false;
+      if (!evento.ajena && SALUDO.test(evento.texto)) personaje.saludar();
       break;
     case 'registro':
       ponerRegistro(true);
@@ -182,7 +221,7 @@ window.asistente.alRecibir((evento) => {
       cerrarRespuesta();
       break;
     case 'emocion':
-      personaje.ponerEmocion(evento.emocion);
+      ponerEmocion(evento.emocion);
       break;
     case 'cursor':
       personaje.mirarHacia(
@@ -196,6 +235,7 @@ window.asistente.alRecibir((evento) => {
         hablo = true;
         ponerEstado('hablando');
         mostrar(evento.texto);
+        personaje.ladear(PREGUNTA.test(evento.texto.trimEnd()));
       });
       break;
     case 'nada':
@@ -211,6 +251,7 @@ window.asistente.alRecibir((evento) => {
     case 'error':
       mostrar(evento.texto, true);
       cerrarRespuesta();
+      reaccionarAlError();
       break;
   }
 });
@@ -221,6 +262,7 @@ formulario.addEventListener('submit', (e) => {
   if (!texto || enTurno) return;
   empezarTurno();
   escribiendo = true;
+  despiertaPorFrase = false;
   mensaje.value = '';
   ponerEstado('pensando');
   window.asistente.enviarTexto(texto);
@@ -301,9 +343,16 @@ montarModelo()
   })
   .then((modelo) => {
     escena.classList.remove('cargando');
-    modelo3d = modelo;
-    if (modelo && !matchMedia('(prefers-reduced-motion: reduce)').matches) modelo.entrar();
-    else escena.classList.add('entrando');
+    if (modelo && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      personaje.entrar();
+    } else {
+      escena.classList.add('entrando');
+      // Sin modelo, además de deslizarse, la esfera crece al entrar.
+      if (!modelo && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        debeEntrar = true;
+        personaje.entrar();
+      }
+    }
   });
 
 entrada.abrir().then(descansar, (error) => {

@@ -13,7 +13,7 @@
     "medir-maqueta": "node pruebas/medir-maqueta.js"
   },
   "devDependencies": {
-    "electron": "^45.0.0"
+    "electron": "^45.4.1"
   },
   "dependencies": {
     "@pixiv/three-vrm": "^3.5.5",

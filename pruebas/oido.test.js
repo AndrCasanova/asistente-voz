@@ -19,6 +19,7 @@ http.createServer((req, res) => {
   let bytes = 0;
   req.on('data', (d) => { bytes += d.length; });
   req.on('end', () => {
+    if (${respuesta.estado} === 0) return;
     res.writeHead(${respuesta.estado}, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ text: ${JSON.stringify(respuesta.texto)} + (bytes > 3000 ? ' Audio recibido.' : '') }));
   });
@@ -51,4 +52,44 @@ test('si el servidor falla a mitad, la frase pasa a whisper-cli', async () => {
 
 test('se puede apagar con servidor vacío en la configuración', async () => {
   assert.equal(await arrancarServidor({ servidor: '', modelo: 'm.bin', idioma: 'es' }, os.tmpdir()), false);
+});
+
+test('si el servidor murió, se reintenta a lo sumo una vez por minuto antes de caer a whisper-cli', async () => {
+  const stt = { servidor: servidorDeMentira({ estado: 500, texto: '' }), puerto: 18181, modelo: 'm.bin', idioma: 'es', binario: 'whisper-cli-que-no-existe' };
+  assert.equal(await arrancarServidor(stt, os.tmpdir()), true);
+  await assert.rejects(transcribir(pcm, stt, os.tmpdir()), /No encuentro/); // el 500 lo deja sin servidor
+
+  let intentos = 0;
+  const arrancar = async () => { intentos++; return false; };
+  const base = Date.now();
+  await assert.rejects(transcribir(pcm, stt, os.tmpdir(), { ahora: () => base + 10_000, arrancar }), /No encuentro/);
+  assert.equal(intentos, 0);
+  await assert.rejects(transcribir(pcm, stt, os.tmpdir(), { ahora: () => base + 61_000, arrancar }), /No encuentro/);
+  assert.equal(intentos, 1);
+  await assert.rejects(transcribir(pcm, stt, os.tmpdir(), { ahora: () => base + 100_000, arrancar }), /No encuentro/);
+  assert.equal(intentos, 1);
+  await assert.rejects(transcribir(pcm, stt, os.tmpdir(), { ahora: () => base + 122_000, arrancar }), /No encuentro/);
+  assert.equal(intentos, 2);
+});
+
+test('con el servidor desactivado nunca se reintenta', async () => {
+  await arrancarServidor({ servidor: '', modelo: 'm.bin', idioma: 'es' }, os.tmpdir());
+  let intentos = 0;
+  const stt = { servidor: '', modelo: 'm.bin', idioma: 'es', binario: 'whisper-cli-que-no-existe' };
+  await assert.rejects(transcribir(pcm, stt, os.tmpdir(), { ahora: () => Date.now() + 1e9, arrancar: async () => { intentos++; return false; } }), /No encuentro/);
+  assert.equal(intentos, 0);
+});
+
+test('si el servidor no responde a tiempo, la frase pasa a whisper-cli', async () => {
+  const stt = { servidor: servidorDeMentira({ estado: 0, texto: '' }), puerto: 18181, modelo: 'm.bin', idioma: 'es', binario: 'whisper-cli-que-no-existe' };
+  assert.equal(await arrancarServidor(stt, os.tmpdir()), true);
+  const inicio = Date.now();
+  await assert.rejects(transcribir(pcm, stt, os.tmpdir(), { esperaDelServidor: 300 }), /No encuentro "whisper-cli-que-no-existe"/);
+  assert.ok(Date.now() - inicio < 5000, 'no se queda esperando al servidor');
+});
+
+test('la petición al servidor lleva un límite de 60 segundos', () => {
+  const fuente = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'stt.js'), 'utf8');
+  assert.match(fuente, /ESPERA_DEL_SERVIDOR = 60_000/);
+  assert.match(fuente, /signal: AbortSignal\.timeout\(espera\)/);
 });

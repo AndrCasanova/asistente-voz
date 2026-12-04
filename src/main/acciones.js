@@ -18,12 +18,15 @@ const {
   extraerTexto, recortar,
   guardarSinPisar,
   moverArchivo,
+  estaDentroDeVerdad,
+  exigirDentroDeVerdad,
+  FUERA_DE_CARPETAS,
 } = require('./archivos');
 const { normalizarDireccion, esDireccionValida, buscarContacto, armarMailto, leerBorrador } = require('./correo');
 const { documentoWord } = require('./docx');
 const { leerRespuesta } = require('./codigo');
 const { glbDe, fotoValida, BYTES_MAXIMOS_DE_FOTO } = require('./maqueta');
-const { motivoNoDisponible, abrir, abrirComoTexto, abrirEnNavegador, abrirCorreo } = require('./sistema');
+const { motivoNoDisponible, esEjecutable, abrir, abrirComoTexto, abrirEnNavegador, abrirCorreo } = require('./sistema');
 
 const correr = promisify(execFile);
 
@@ -95,15 +98,38 @@ async function crearCarpeta({ texto, lugar }) {
   return hecho(`Listo, creé la carpeta ${nombre} ${enLugar(lugar)}.`);
 }
 
-async function abrirCarpeta({ texto, lugar }, { plataforma }) {
+async function abrirCarpeta({ texto, lugar }, { plataforma, abrirRuta }) {
   if (!texto) {
-    await abrir(rutaDe(lugar), { plataforma });
+    if (!estaDentroDeVerdad(rutaDe(lugar))) return fallo(FUERA_DE_CARPETAS);
+    await abrirRuta(rutaDe(lugar));
     return hecho(`Listo, abrí la carpeta ${deLugar(lugar)}.`);
   }
   const encontrada = await buscarEn(lugar, texto);
   if (!encontrada) return fallo(`No encontré nada llamado ${texto} ${enLugar(lugar)}.`);
-  await abrir(rutaDe(lugar, encontrada), { plataforma });
+  const ruta = rutaDe(lugar, encontrada);
+  if (!estaDentroDeVerdad(ruta)) return fallo(FUERA_DE_CARPETAS);
+  if (await esPrograma(ruta, encontrada, plataforma)) {
+    // Abrir un programa lo ejecuta: solo después de que el usuario diga que sí.
+    return {
+      confirmar: `${encontrada} es un programa. ¿Lo ejecuto? Di sí o no.`,
+      alConfirmar: async () => {
+        if (!estaDentroDeVerdad(ruta)) return fallo(FUERA_DE_CARPETAS);
+        await abrirRuta(ruta, { permitirEjecutable: true });
+        return hecho(`Listo, ejecuté ${encontrada}.`);
+      },
+    };
+  }
+  await abrirRuta(ruta);
   return hecho(`Listo, abrí ${encontrada}.`);
+}
+
+// Por la extensión, y en Mac también un archivo sin extensión con permiso de
+// ejecución, que `open` corre en Terminal.
+async function esPrograma(ruta, nombre, plataforma) {
+  if (esEjecutable(nombre, plataforma)) return true;
+  if (plataforma === 'win32') return false;
+  const info = await fs.stat(ruta);
+  return info.isFile() && (info.mode & 0o111) !== 0;
 }
 
 async function moverAPapelera({ texto, lugar }) {
@@ -164,8 +190,11 @@ async function leerEncontrado({ lugar, archivo }) {
   const nombre = path.basename(archivo);
   let extraido;
   try {
-    extraido = await extraerTexto(rutaDe(lugar, archivo));
+    const ruta = rutaDe(lugar, archivo);
+    exigirDentroDeVerdad(ruta);
+    extraido = await extraerTexto(ruta);
   } catch (error) {
+    if (error.code === 'FUERA_DE_CARPETAS') return fallo(error.message);
     if (error.code === 'BLOQUEADO') return fallo(`${nombre} tiene contraseña y no lo puedo abrir.`);
     if (error.code === 'MUY_GRANDE') return fallo(`${nombre} es demasiado grande para leerlo.`);
     if (error.code === 'FORMATO' || error.code === 'FALTA_PAQUETE') return fallo(error.message);
@@ -363,6 +392,7 @@ function proponerMover({ lugar, archivo }, destino) {
         final = path.basename(moverArchivo(rutaDe(lugar, archivo), destino));
       } catch (error) {
         if (error.code === 'MISMA_CARPETA') return fallo(`${error.message}.`);
+        if (error.code === 'FUERA_DE_CARPETAS') return fallo(error.message);
         throw error;
       }
       return hecho(`Listo, moví ${nombre} ${haciaLugar(destino)}${final === nombre ? '' : ` con el nombre ${final}`}.`);
@@ -476,6 +506,7 @@ async function ejecutarOrden(orden, entorno = {}) {
   const plataforma = entorno.plataforma ?? process.platform;
   const completo = {
     mostrar: (ruta) => abrir(ruta, { plataforma }),
+    abrirRuta: (ruta, opciones) => abrir(ruta, { plataforma, ...opciones }),
     mostrarComoTexto: (ruta) => abrirComoTexto(ruta, { plataforma }),
     abrirCorreo: (url) => abrirCorreo(url, { plataforma }),
     ...entorno,

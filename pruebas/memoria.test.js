@@ -41,3 +41,32 @@ test('recordar y olvidar pasan por el intérprete; preguntar por un recuerdo no 
   assert.equal(leerOrden('{"accion":"recordar","texto":"mi hermana se llama Laura","lugar":"escritorio","volumen":"subir"}').accion, 'recordar');
   assert.equal(leerOrden('{"accion":"recordar","texto":"","lugar":"escritorio","volumen":"subir"}'), null);
 });
+
+test('la memoria en caché no relee el archivo si no cambió y nota las ediciones externas', () => {
+  const propio = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'memoria-cache-')), 'memoria.json');
+  agregarRecuerdo('uno', propio);
+  const original = fs.readFileSync;
+  let lecturas = 0;
+  fs.readFileSync = (...args) => {
+    lecturas++;
+    return original(...args);
+  };
+  try {
+    assert.deepEqual(leerMemoria(propio), ['uno']);
+    assert.deepEqual(leerMemoria(propio), ['uno']);
+    assert.equal(lecturas, 0);
+    const copia = leerMemoria(propio);
+    copia.push('intruso');
+    assert.deepEqual(leerMemoria(propio), ['uno']);
+
+    fs.writeFileSync(propio, '["editado a mano", "dos"]\n');
+    const futuro = new Date(Date.now() + 5000);
+    fs.utimesSync(propio, futuro, futuro);
+    assert.deepEqual(leerMemoria(propio), ['editado a mano', 'dos']);
+    assert.equal(lecturas, 1);
+  } finally {
+    fs.readFileSync = original;
+  }
+  fs.rmSync(propio);
+  assert.deepEqual(leerMemoria(propio), []);
+});

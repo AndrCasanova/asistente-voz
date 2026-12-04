@@ -114,3 +114,16 @@ test('quitarFraseDeActivacion ignora lo que no nombra al personaje', () => {
   assert.equal(quitarFraseDeActivacion('Ayer tuve que salir a las nueve', frases), null);
   assert.equal(quitarFraseDeActivacion('Oye, ¿me pasas la sal?', frases), null);
 });
+
+test('el lector de emoción entiende sinónimos comunes', () => {
+  const casos = {
+    emocionada: 'alegre', emocionado: 'alegre', divertida: 'alegre', divertido: 'alegre',
+    preocupada: 'triste', preocupado: 'triste', apenada: 'triste', apenado: 'triste',
+    curiosa: 'sorprendida', curioso: 'sorprendida', asombrada: 'sorprendida', asombrado: 'sorprendida',
+    frustrada: 'enojada', frustrado: 'enojada',
+  };
+  for (const [etiqueta, emocion] of Object.entries(casos)) {
+    const lector = crearLectorDeEmocion();
+    assert.deepEqual(lector.agregar(`[${etiqueta}] Hola`), { emocion, texto: ' Hola' }, etiqueta);
+  }
+});

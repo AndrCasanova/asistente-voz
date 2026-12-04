@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { acercar, pasoSuave, salidaCubica } from './suavizado.js';
 import { DURACION_DE_LA_SORPRESA, DURACION_DEL_FESTEJO, DURACION_DEL_SALUDO, HUESOS, poseDeBrazos } from './gestos.js';
 
 // Encuadre de busto, en metros del modelo: distancia de la cámara y cuánto
@@ -21,6 +22,27 @@ const PESO_DE_EMOCION_AL_HABLAR = 0.5;
 const DURACION_DE_EMOCION = 4;
 const RASTRO_DE_EMOCION = 0.4;
 const APERTURA_MAXIMA = 0.75;
+
+// Constantes de tiempo del suavizado. Salen de los factores por cuadro que
+// había antes (mirada 0,1; ladeo 0,12; emoción 0,15; boca 0,4) a los 30
+// cuadros por segundo que dibuja: tau = -(1/30) / ln(1 - factor). Así la
+// velocidad es la misma a 30 y a 12 cuadros.
+const TAU_DE_MIRADA = 0.316;
+const TAU_DE_LADEO = 0.261;
+const TAU_DE_EMOCION = 0.205;
+const TAU_DE_BOCA = 0.065;
+const TAU_DE_OIDO = 0.1;
+
+// Reacciones cortas, en segundos y radianes.
+const DURACION_DEL_ASENTIMIENTO = 0.4;
+const ANGULO_DEL_ASENTIMIENTO = 0.12;
+const DURACION_DEL_PARPADEO_AL_DESPERTAR = 0.14;
+const DURACION_DE_LA_MIRADA_AL_FRENTE = 1.2;
+const DURACION_DEL_FALLO = 2.5;
+const BAJADA_DE_CABEZA_AL_FALLAR = 0.1;
+// Unos 8 grados.
+const LADEO_DE_PREGUNTA = 0.14;
+const INCLINACION_AL_OIR = 0.12;
 
 // Al abrir la app entra caminando desde el borde derecho del cuadro.
 const DURACION_DE_ENTRADA = 1.6;
@@ -51,18 +73,12 @@ const DURACION_DEL_SALTO = 0.8;
 const ALTURA_DEL_SALTO = 0.02;
 const PAUSA_ENTRE_SALTOS = 20;
 
-function suave(x) {
-  return 1 - (1 - x) ** 3;
-}
-
-function acercar(actual, destino, paso) {
-  return actual + (destino - actual) * paso;
-}
-
-// Ofrece lo mismo que Personaje2D (ponerEstado, ponerEmocion, mirarHacia,
-// acariciar y nivelDeVoz) sobre un modelo VRM, y además entrar, saludar y saltar.
+// Ofrece lo mismo que la esfera (ponerEstado, ponerEmocion, mirarHacia,
+// acariciar, nivelDeVoz y nivelDeEscucha) sobre un modelo VRM, y además entrar,
+// saludar, saltar, despertar, fallar y ladear.
 export class Personaje3D {
   nivelDeVoz = () => 0;
+  nivelDeEscucha = () => 0;
 
   #vrm;
   #render;
@@ -87,6 +103,10 @@ export class Personaje3D {
   #finDeSaludo = 0;
   #finDeSorpresa = 0;
   #inicioDeSalto = -Infinity;
+  #inicioDeDespertar = -Infinity;
+  #inicioDeFallo = -Infinity;
+  #pregunta = false;
+  #oido = 0;
   #inicioDeEntrada = null;
   #giroBase;
   #sentido;
@@ -179,6 +199,21 @@ export class Personaje3D {
     this.#finDeSaludo = this.#tiempo + DURACION_DEL_SALUDO;
   }
 
+  // Al oír la frase de activación: parpadea, asiente y mira al frente.
+  despertar() {
+    this.#inicioDeDespertar = this.#tiempo;
+  }
+
+  // Tras un error baja un poco la cabeza.
+  fallar() {
+    this.#inicioDeFallo = this.#tiempo;
+  }
+
+  // Inclina la cabeza mientras lo que dice es una pregunta.
+  ladear(activo) {
+    this.#pregunta = Boolean(activo);
+  }
+
   // Empieza fuera del cuadro, a la derecha, y saluda al llegar.
   entrar() {
     this.#inicioDeEntrada = this.#tiempo;
@@ -232,7 +267,7 @@ export class Personaje3D {
     if (this.#inicioDeEntrada === null) return false;
     const avance = Math.min(1, (t - this.#inicioDeEntrada) / DURACION_DE_ENTRADA);
     const escena = this.#vrm.scene;
-    escena.position.x = DISTANCIA_DE_ENTRADA * (1 - suave(avance));
+    escena.position.x = DISTANCIA_DE_ENTRADA * (1 - salidaCubica(avance));
     escena.position.y = avance < 1 ? Math.abs(Math.sin(t * 7)) * 0.012 : 0;
     // Camina mirando hacia donde va y al final gira hacia la cámara.
     const giro = avance < 0.7 ? 1 : 1 - (avance - 0.7) / 0.3;
@@ -266,7 +301,14 @@ export class Personaje3D {
     // El modelo de lenguaje y este dibujo comparten la misma tarjeta gráfica.
     // A 30 cuadros se ve fluido y le deja libre la mitad del tiempo; mientras
     // piensa, que es cuando el modelo más la necesita, baja a 12.
-    this.#pendiente += this.#reloj.getDelta();
+    // El reloj sigue corriendo aunque no se dibuje, para que al volver a ser
+    // visible no haya un salto de tiempo acumulado.
+    const transcurrido = this.#reloj.getDelta();
+    if (document.hidden) {
+      this.#pendiente = 0;
+      return;
+    }
+    this.#pendiente += transcurrido;
     if (this.#pendiente < 1 / (this.#estado === 'pensando' ? 12 : 30)) return;
     const paso = Math.min(this.#pendiente, 0.1);
     this.#pendiente = 0;
@@ -276,9 +318,12 @@ export class Personaje3D {
     const enSilencio = estado === 'silenciado';
     const acariciada = t < this.#finDeCaricia && !enSilencio;
 
-    const destino = estado === 'pensando' ? { x: 0.6, y: -0.8 } : enSilencio ? { x: 0, y: 0.5 } : this.#cursor;
-    this.#vista.x = acercar(this.#vista.x, destino.x, 0.1);
-    this.#vista.y = acercar(this.#vista.y, destino.y, 0.1);
+    const despertando = t - this.#inicioDeDespertar < DURACION_DE_LA_MIRADA_AL_FRENTE;
+    const destino = despertando && !enSilencio
+      ? { x: 0, y: 0 }
+      : estado === 'pensando' ? { x: 0.6, y: -0.8 } : enSilencio ? { x: 0, y: 0.5 } : this.#cursor;
+    this.#vista.x = acercar(this.#vista.x, destino.x, paso, TAU_DE_MIRADA);
+    this.#vista.y = acercar(this.#vista.y, destino.y, paso, TAU_DE_MIRADA);
     const { x: vx, y: vy } = this.#vista;
 
     // Los ojos apuntan a un punto delante de la cara; la cabeza y el cuello
@@ -298,10 +343,21 @@ export class Personaje3D {
       enojo: this.#emocion === 'enojada',
     }), paso);
 
-    const ladeoBuscado = acariciada ? Math.sin(t * 9) * 0.08 : estado === 'pensando' ? 0.12 : Math.sin(t * 0.6) * 0.02;
-    this.#ladeo = acercar(this.#ladeo, ladeoBuscado, 0.12);
+    const ladeoBuscado = (acariciada ? Math.sin(t * 9) * 0.08 : estado === 'pensando' ? 0.12 : Math.sin(t * 0.6) * 0.02)
+      + (this.#pregunta ? LADEO_DE_PREGUNTA : 0);
+    this.#ladeo = acercar(this.#ladeo, ladeoBuscado, paso, TAU_DE_LADEO);
+    const nivelOido = estado === 'escuchando' ? Math.max(0, Math.min(1, this.nivelDeEscucha())) : 0;
+    this.#oido = acercar(this.#oido, nivelOido, paso, TAU_DE_OIDO);
     const inclinada = estado === 'escuchando' || estado === 'atenta' ? 0.05 : 0;
-    this.#girar('head', vy * 0.22 + inclinada, vx * 0.3, this.#ladeo);
+    const avanceDelAsentimiento = (t - this.#inicioDeDespertar) / DURACION_DEL_ASENTIMIENTO;
+    const asentimiento = avanceDelAsentimiento >= 0 && avanceDelAsentimiento < 1
+      ? Math.sin(avanceDelAsentimiento * Math.PI) * ANGULO_DEL_ASENTIMIENTO
+      : 0;
+    const avanceDelFallo = (t - this.#inicioDeFallo) / DURACION_DEL_FALLO;
+    const bajada = avanceDelFallo >= 0 && avanceDelFallo < 1
+      ? pasoSuave(avanceDelFallo / 0.2) * (1 - pasoSuave((avanceDelFallo - 0.7) / 0.3)) * BAJADA_DE_CABEZA_AL_FALLAR
+      : 0;
+    this.#girar('head', vy * 0.22 + inclinada + this.#oido * INCLINACION_AL_OIR + asentimiento + bajada, vx * 0.3, this.#ladeo);
     this.#girar('neck', vy * 0.1, vx * 0.15, 0);
     this.#girar('spine', Math.sin(t * 1.6) * 0.012, vx * 0.05, 0);
 
@@ -311,19 +367,20 @@ export class Personaje3D {
       const peso = acariciada ? 1 : this.#pesoDeEmocion(t);
       let masFuerte = 0;
       for (const nombre of EMOCIONES) {
-        this.#pesos[nombre] = acercar(this.#pesos[nombre], nombre === buscada ? peso : 0, 0.15);
+        this.#pesos[nombre] = acercar(this.#pesos[nombre], nombre === buscada ? peso : 0, paso, TAU_DE_EMOCION);
         expresiones.setValue(nombre, this.#pesos[nombre]);
         masFuerte = Math.max(masFuerte, this.#pesos[nombre]);
       }
 
       // Varias expresiones ya cierran los ojos; parpadear encima los deforma.
-      const cerrados = enSilencio || (masFuerte < 0.5 && this.#parpadea());
+      const despiertaParpadeando = t - this.#inicioDeDespertar < DURACION_DEL_PARPADEO_AL_DESPERTAR;
+      const cerrados = enSilencio || (masFuerte < 0.5 && (this.#parpadea() || despiertaParpadeando));
       expresiones.setValue('blink', cerrados ? 1 : 0);
 
       // Suavizado para que la boca no tiemble con cada muestra de audio. Fuera
       // de 'hablando' se cierra aunque el audio siga dando nivel.
       const apertura = estado === 'hablando' ? Math.min(voz, 1) * APERTURA_MAXIMA : 0;
-      this.#boca = acercar(this.#boca, apertura, 0.4);
+      this.#boca = acercar(this.#boca, apertura, paso, TAU_DE_BOCA);
       const redonda = (Math.sin(t * 11) + 1) / 2;
       expresiones.setValue('aa', this.#boca * (1 - redonda * 0.5));
       expresiones.setValue('oh', this.#boca * redonda * 0.5);

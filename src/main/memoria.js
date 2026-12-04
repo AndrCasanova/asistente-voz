@@ -9,22 +9,40 @@ function sinAdornos(texto) {
   return texto.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
 }
 
+// Contenido ya leído por archivo, validado con mtime y tamaño: un statSync
+// cuesta mucho menos que leer y parsear el JSON en cada turno, y sigue
+// notando si el usuario edita el archivo a mano.
+const cache = new Map();
+
+function huella(archivo) {
+  try {
+    const { mtimeMs, size } = fs.statSync(archivo);
+    return `${mtimeMs}:${size}`;
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
 // Solo guarda lo que el usuario pide recordar, en un archivo de texto que él
 // mismo puede abrir, corregir o borrar.
 function leerMemoria(archivo = ARCHIVO) {
-  let contenido;
-  try {
-    contenido = fs.readFileSync(archivo, 'utf8');
-  } catch (error) {
-    if (error.code === 'ENOENT') return [];
-    throw error;
+  const actual = huella(archivo);
+  if (actual === null) {
+    cache.delete(archivo);
+    return [];
   }
-  const recuerdos = JSON.parse(contenido);
-  return Array.isArray(recuerdos) ? recuerdos.filter((recuerdo) => typeof recuerdo === 'string') : [];
+  const guardado = cache.get(archivo);
+  if (guardado?.huella === actual) return [...guardado.recuerdos];
+  const recuerdos = JSON.parse(fs.readFileSync(archivo, 'utf8'));
+  const validos = Array.isArray(recuerdos) ? recuerdos.filter((recuerdo) => typeof recuerdo === 'string') : [];
+  cache.set(archivo, { huella: actual, recuerdos: validos });
+  return [...validos];
 }
 
 function guardar(recuerdos, archivo) {
   fs.writeFileSync(archivo, `${JSON.stringify(recuerdos, null, 2)}\n`, { mode: 0o600 });
+  cache.set(archivo, { huella: huella(archivo), recuerdos: [...recuerdos] });
 }
 
 // Devuelve false si ya lo sabía.

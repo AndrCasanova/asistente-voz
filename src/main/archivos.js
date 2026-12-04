@@ -95,6 +95,33 @@ function estaDentro(base, ruta, p = path) {
   return relativa !== '' && relativa !== '..' && !relativa.startsWith(`..${p.sep}`) && !p.isAbsolute(relativa);
 }
 
+// Lo que valida rutaDe es léxico: un enlace simbólico dentro de una carpeta
+// permitida puede apuntar fuera. Aquí se compara el destino real del enlace
+// con el destino real de cada carpeta permitida.
+const FUERA_DE_CARPETAS = 'Ese elemento apunta fuera de tus carpetas permitidas.';
+
+function estaDentroDeVerdad(ruta, entorno) {
+  const { p } = contextoDe(entorno);
+  let real;
+  try {
+    real = fsSync.realpathSync(ruta);
+  } catch {
+    return false;
+  }
+  return nombresDeLugares().some((lugar) => {
+    try {
+      const base = fsSync.realpathSync(rutaDe(lugar, '', entorno));
+      return real === base || estaDentro(base, real, p);
+    } catch {
+      return false;
+    }
+  });
+}
+
+function exigirDentroDeVerdad(ruta, entorno) {
+  if (!estaDentroDeVerdad(ruta, entorno)) throw Object.assign(new Error(FUERA_DE_CARPETAS), { code: 'FUERA_DE_CARPETAS' });
+}
+
 // Solo carpetas dentro de la carpeta personal (o de una carpeta del sistema),
 // fuera de Library (AppData en Windows) y de carpetas ocultas: ahí guardan sus
 // datos las apps, las claves y la configuración.
@@ -249,11 +276,16 @@ async function buscarDocumentos(pedido, lugar = null, extensiones = LEGIBLES) {
     }
   }
 
+  // La fecha solo desempata entre puntajes iguales: basta con consultarla a
+  // los que pueden entrar entre los devueltos, incluidos los empatados con el último.
+  const porPuntaje = puntuados.sort((a, b) => b.puntaje - a.puntaje);
+  const corte = porPuntaje[DOCUMENTOS_MAXIMOS - 1]?.puntaje ?? -Infinity;
+  const candidatos = porPuntaje.filter((uno) => uno.puntaje >= corte);
   const modificado = new Map();
-  for (const { lugar: donde, archivo } of puntuados) {
+  for (const { lugar: donde, archivo } of candidatos) {
     modificado.set(`${donde}/${archivo}`, (await fs.stat(rutaDe(donde, archivo))).mtimeMs);
   }
-  return puntuados
+  return candidatos
     .sort((a, b) => b.puntaje - a.puntaje || modificado.get(`${b.lugar}/${b.archivo}`) - modificado.get(`${a.lugar}/${a.archivo}`))
     .slice(0, DOCUMENTOS_MAXIMOS);
 }
@@ -369,8 +401,12 @@ function moverArchivo(rutaOrigen, lugarDestino, entorno, { renombrar = fsSync.re
   if (lugarOrigen === null) throw new Error('ese archivo no está en una carpeta permitida');
   const info = fsSync.lstatSync(origen);
   if (!info.isFile()) throw new Error(`${p.basename(origen)} no es un archivo normal; solo muevo archivos`);
+  // lstat dice que el origen no es un enlace, pero una carpeta del camino sí
+  // podría serlo.
+  exigirDentroDeVerdad(origen, entorno);
 
   const base = rutaDe(lugarDestino, '', entorno);
+  exigirDentroDeVerdad(base, entorno);
   const nombre = p.basename(origen);
   if (p.relative(p.dirname(origen), base) === '') {
     throw Object.assign(new Error(`${nombre} ya está ${enLugar(lugarDestino)}`), { code: 'MISMA_CARPETA' });
@@ -395,11 +431,13 @@ function moverArchivo(rutaOrigen, lugarDestino, entorno, { renombrar = fsSync.re
 
 module.exports = {
   moverArchivo,
-  lugarDeRuta,
   configurarLugares,
   nombresDeLugares,
   rutaDe,
   estaDentro,
+  estaDentroDeVerdad,
+  exigirDentroDeVerdad,
+  FUERA_DE_CARPETAS,
   fijarCarpetasDelSistema,
   enLugar,
   deLugar,
