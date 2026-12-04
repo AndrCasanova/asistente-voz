@@ -206,6 +206,10 @@ window.asistente.alRecibir((evento) => {
       // Solo cambia el globo: la cara de pensar sigue igual mientras trabaja.
       mostrar(evento.texto);
       break;
+    case 'nota':
+      // Va aparte del texto del globo, que cambia con cada frase que dice.
+      globo.dataset.nota = evento.texto;
+      break;
     case 'pausar-dibujo':
       personaje.pausar();
       break;
@@ -213,6 +217,7 @@ window.asistente.alRecibir((evento) => {
       personaje.reanudar();
       break;
     case 'transcripcion':
+      delete globo.dataset.nota;
       ponerEstado('pensando');
       mostrar(`${evento.ajena ? 'Voz no reconocida' : 'Tú'}: ${evento.texto}`);
       if (!evento.ajena && despiertaPorFrase) personaje.despertar();

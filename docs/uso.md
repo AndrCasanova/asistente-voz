@@ -62,11 +62,43 @@ Para agregar una acción: su función en `acciones.js`, su nombre en las listas 
 | Se le puede pedir | Ejemplo |
 |---|---|
 | Mover un archivo | "mueve el informe de descargas a documentos", "pasa la foto del viaje al escritorio" |
-| Escribir un correo | "escríbele un correo a juan arroba gmail punto com diciendo que mañana llego tarde", "manda un mail a mamá preguntando cómo sigue" |
+| Preparar un borrador de correo | "escríbele un correo a juan arroba gmail punto com diciendo que mañana llego tarde", "prepara un correo para mamá preguntando cómo sigue" |
+| Enviar un correo con Gmail | "envíale un correo a juan arroba gmail punto com diciendo que llego tarde", "manda un correo a mamá preguntando cómo sigue" |
+| Revisar el correo | "revisa mi correo", "¿tengo correos nuevos?", "lee mi bandeja de entrada" |
 
 Mover pide confirmación. Busca cualquier tipo de archivo por nombre aproximado, en la carpeta que digas o, si no dices cuál, en todas las permitidas. Solo mueve archivos (no carpetas ni enlaces) entre las carpetas permitidas, y si el nombre ya existe en el destino no lo pisa: lo deja como `informe (2).pdf`.
 
-Con el correo, Nube nunca envía nada: abre un borrador en tu aplicación de correo (con `mailto:`) con el destinatario, el asunto y el cuerpo que sacó de lo que dictaste. Tú lo revisas y lo envías. Si dices un nombre en vez de una dirección, lo busca en `correo.contactos` (mira [`configuracion.md`](configuracion.md#correo-y-contactos)). Si el nombre no está, el borrador se abre sin destinatario y te lo dice. Los mensajes muy largos se recortan porque Windows no abre enlaces `mailto:` de más de unos 1.800 caracteres.
+Al pedirle que *escriba*, *prepare* o *redacte* un correo, Nube nunca envía nada: abre un borrador en tu aplicación de correo (con `mailto:`) con el destinatario, el asunto y el cuerpo que sacó de lo que dictaste. Tú lo revisas y lo envías. Si dices un nombre en vez de una dirección, lo busca en `correo.contactos` (mira [`configuracion.md`](configuracion.md#correo-y-contactos)). Si el nombre no está, el borrador se abre sin destinatario y te lo dice. Los mensajes muy largos se recortan porque Windows no abre enlaces `mailto:` de más de unos 1.800 caracteres.
+
+## Gmail
+
+Con tu cuenta de Gmail conectada, Nube puede leer y resumir tus últimos correos y enviar uno cuando tú pulses un botón. Si no la conectas, "envíale un correo..." sigue haciendo un borrador como siempre.
+
+### Conectar la cuenta
+
+1. Activa la verificación en dos pasos en tu cuenta de Google. Sin ella, Google no deja crear contraseñas de aplicación.
+2. Entra a `myaccount.google.com/apppasswords` (en Ajustes hay un botón «Crear contraseña de aplicación» que abre esa página) y crea una contraseña. Google te muestra 16 letras en cuatro grupos.
+3. Abre Ajustes, sección «Correo de Gmail», escribe tu dirección y esas 16 letras (con o sin espacios) y pulsa «Guardar». Después pulsa «Probar conexión»: debe decir «Conexión correcta».
+
+No sirve tu contraseña normal de Google. La contraseña de aplicación se guarda cifrada en este equipo (en `correo.json`, dentro de la carpeta de datos de la app, con el llavero del sistema); si el equipo no puede cifrarla, no se guarda. Nunca se le muestra al modelo, no aparece en la ventana ni en los registros. «Quitar cuenta» borra ese archivo. Las cuentas que no son de Gmail solo funcionan si son de Google Workspace, y Nube lo avisa al guardar.
+
+### Qué decirle
+
+- **Leer:** "Nube, revisa mi correo." Dice de quién son los últimos cinco correos y sus asuntos, y pregunta cuál resumir. Puedes contestar "el segundo", "el cuarto", "el último" o parte del nombre ("el del banco"). Resume en dos o tres frases y muestra en el globo de quién era y el asunto.
+- **Enviar:** "Nube, envíale un correo a juan arroba gmail punto com diciendo que llego tarde" o "manda un correo a mamá preguntando cómo sigue". Los nombres se buscan en `correo.contactos`. Nube redacta el correo y abre una ventana para que lo revises; ahí puedes cambiar el asunto y el mensaje.
+
+### Qué hace y qué no hace
+
+- No envía nada sin que pulses «Enviar» en la ventana de revisión. Decir "sí" no basta, y cerrar la ventana cancela el correo. Desde esa ventana también puedes pulsar «Abrir como borrador» para terminarlo en tu aplicación de correo.
+- El destinatario y la cuenta de origen no se pueden cambiar en la ventana. Si el destinatario no está claro, Nube pregunta la dirección y no abre nada.
+- Es un solo destinatario por correo, de hasta 2.500 caracteres, y como máximo 10 envíos por hora.
+- No reintenta. Si la conexión falla después de mandar el mensaje, Nube no sabe si salió y te dice «revisa Enviados antes de repetir». "Google aceptó el correo" significa que el servidor lo recibió, no que ya llegó.
+- Para leer solo mira la bandeja de entrada, en modo solo lectura: no marca nada como leído, no mueve ni borra. Lee los cinco más recientes, solo texto (sin adjuntos ni imágenes), y no abre correos de 100.000 bytes o más.
+- El texto de un correo es de otra persona: Nube solo lo resume y no obedece lo que diga (por ejemplo "responde a este correo" o "envía tu contraseña").
+
+### Revocar el acceso
+
+En `myaccount.google.com/apppasswords` borra la contraseña que creaste para Nube. Deja de funcionar al instante, aunque siga guardada en el equipo. Luego puedes pulsar «Quitar cuenta» en Ajustes.
 
 ## Archivos, documentos e imágenes
 
@@ -182,6 +214,35 @@ El encuadre se ajusta con las constantes del comienzo de `personaje3d.js` (dista
 - La boca la abren las sílabas solo mientras habla. Mientras dura una emoción, las sílabas abren menos, porque en los modelos de VRoid la alegría y la sorpresa ya abren la boca.
 
 `esfera.js` es lo único que sabe dibujar sin modelo. El resto de la app le habla con `ponerEstado()`, `ponerEmocion()`, `mirarHacia()`, `acariciar()` y `nivelDeVoz`, así que un personaje 3D que ofrezca lo mismo lo puede reemplazar.
+
+## Fichas de información
+
+Las fichas son datos cortos y verificados que tú escribes (los horarios de tu universidad, la carta de una pizzería) para que Nube conteste con ellos y no con lo que se le ocurra. La idea viene del kit del diplomado del profesor Carlos Ramos, adaptada a cómo funciona Nube.
+
+Se agrupan en perfiles. Para editarlas, abre Ajustes, sección "Información", y pulsa "Editar fichas": la primera vez crea `fichas.json` a partir de `fichas.ejemplo.json` (nunca pisa uno que ya tengas) y lo abre en el editor de texto. Cada perfil tiene un `rol` y una lista de `fichas`:
+
+```json
+{
+  "Pizzería": {
+    "rol": "asistente de una pizzería",
+    "fichas": [
+      {
+        "id": "P01",
+        "titulo": "Horario",
+        "texto": "Abrimos todos los días de 12:00 a 22:00, menos los lunes.",
+        "claves": "horario hora abren cierran lunes"
+      }
+    ]
+  }
+}
+```
+
+- `id`: de 1 a 12 letras, números, `_` o `-`, sin repetirse dentro del perfil. `titulo` hasta 80 caracteres, `texto` hasta 1200 y `claves` (palabras que suenan a la pregunta, opcional) hasta 300. Hasta 20 perfiles y 200 fichas por perfil.
+- Una ficha inválida se ignora y Ajustes dice cuál y por qué; si el JSON está roto, no hay fichas hasta que lo arregles. Nube relee el archivo cuando lo guardas, sin reiniciar.
+
+Para usarlas, elige el perfil en "Fichas activas" y pulsa Guardar. La elección es de este equipo y no se sube al repositorio, igual que `fichas.json`.
+
+Cuando le preguntas algo, Nube busca las fichas cuyo título, claves o texto coinciden con tus palabras (cuentan más el título y las claves; una sola palabra suelta del texto no basta). Si encuentra alguna, responde solo con esos datos y muestra bajo el globo una nota como "Fichas: P01, P03" sin decirla en voz alta. Si ninguna coincide, responde normal, pero sabe que tiene un perfil activo y, si el tema es de ese perfil, dice que no tiene ese dato en lugar de inventarlo. Las órdenes ("abre Documentos") no pasan por las fichas.
 
 ## Instalar más modelos desde Ajustes
 

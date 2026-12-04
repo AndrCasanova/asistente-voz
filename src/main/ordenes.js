@@ -27,6 +27,8 @@ const ACCIONES = [
   'ajustar_maqueta',
   'mover_archivo',
   'escribir_correo',
+  'enviar_correo',
+  'revisar_correo',
 ];
 const NECESITAN_TEXTO = [
   'abrir_aplicacion',
@@ -43,6 +45,7 @@ const NECESITAN_TEXTO = [
   'ajustar_maqueta',
   'mover_archivo',
   'escribir_correo',
+  'enviar_correo',
 ];
 
 // Las carpetas las define el usuario en config.json, así que el esquema y las
@@ -63,11 +66,11 @@ function esquema() {
 
 function instrucciones() {
   return `Eres el intérprete de órdenes de un asistente de escritorio en macOS. Lee lo que dijo el usuario y responde solo con un objeto JSON:
-- "accion": abrir_aplicacion, crear_carpeta, abrir_carpeta, mover_a_papelera, buscar_en_internet, subir_volumen, bajar_volumen, quitar_sonido, poner_sonido, recordar, olvidar, leer_archivo, crear_documento, crear_imagen, escribir_codigo, crear_maqueta, ajustar_maqueta, mover_archivo, escribir_correo o ninguna.
+- "accion": abrir_aplicacion, crear_carpeta, abrir_carpeta, mover_a_papelera, buscar_en_internet, subir_volumen, bajar_volumen, quitar_sonido, poner_sonido, recordar, olvidar, leer_archivo, crear_documento, crear_imagen, escribir_codigo, crear_maqueta, ajustar_maqueta, mover_archivo, escribir_correo, enviar_correo, revisar_correo o ninguna.
 - "texto": solo si la acción lo necesita: el nombre de la aplicación, de la carpeta o del archivo, lo que hay que buscar, el dato que hay que recordar u olvidar, el tema del documento, lo que hay que programar con las palabras del usuario, la descripción de la imagen traducida al inglés, el nombre de la foto o la descripción del objeto para una maqueta 3D, el cambio que se pide a la maqueta, el nombre del archivo que hay que mover, o todo lo que el usuario dictó sobre un correo (a quién y qué decirle), sin resumir.
 - "lugar": solo para carpetas y archivos, y solo si el usuario dice dónde: ${nombresDeLugares().join(', ')}. En mover_archivo es la carpeta donde está el archivo.
 - "destino": solo en mover_archivo, la carpeta a la que va el archivo: ${nombresDeLugares().join(', ')}. En las demás acciones se omite.
-Usa "ninguna" cuando el usuario conversa, pregunta algo o pide algo que no está en la lista, como contar o explicar. Las carpetas solo se crean cuando pide una carpeta, los documentos solo cuando pide un documento, un Word o un informe, escribir_codigo cuando pide un programa, un script, una función o una página web, crear_maqueta cuando pide una maqueta o un modelo 3D de una foto o de un objeto, ajustar_maqueta cuando pide cambiar la maqueta que acaba de hacer, mover_archivo cuando pide mover o pasar un archivo a otra carpeta, y escribir_correo cuando pide escribir o mandar un correo, un mail o un email.
+Usa "ninguna" cuando el usuario conversa, pregunta algo o pide algo que no está en la lista, como contar o explicar. Las carpetas solo se crean cuando pide una carpeta, los documentos solo cuando pide un documento, un Word o un informe, escribir_codigo cuando pide un programa, un script, una función o una página web, crear_maqueta cuando pide una maqueta o un modelo 3D de una foto o de un objeto, ajustar_maqueta cuando pide cambiar la maqueta que acaba de hacer, mover_archivo cuando pide mover o pasar un archivo a otra carpeta, escribir_correo cuando pide escribir, preparar o redactar un correo, un mail o un email (queda un borrador), enviar_correo cuando pide enviar o mandar uno (no lleva "lugar"), y revisar_correo cuando pide revisar, leer o ver los correos de su bandeja de entrada (no lleva "texto").
 
 Ejemplos:
 abre Safari -> {"accion":"abrir_aplicacion","texto":"Safari"}
@@ -100,7 +103,13 @@ a la maqueta hazle la cabeza más grande -> {"accion":"ajustar_maqueta","texto":
 mueve el informe de descargas a documentos -> {"accion":"mover_archivo","texto":"informe","lugar":"descargas","destino":"documentos"}
 pasa la foto del viaje al escritorio -> {"accion":"mover_archivo","texto":"foto del viaje","destino":"escritorio"}
 escríbele un correo a juan arroba gmail punto com diciendo que mañana llego tarde -> {"accion":"escribir_correo","texto":"a juan arroba gmail punto com diciendo que mañana llego tarde"}
-manda un mail a mamá preguntando cómo sigue -> {"accion":"escribir_correo","texto":"a mamá preguntando cómo sigue"}
+prepara un correo para mamá preguntando cómo sigue -> {"accion":"escribir_correo","texto":"para mamá preguntando cómo sigue"}
+redacta un mail para el profesor pidiendo una prórroga -> {"accion":"escribir_correo","texto":"para el profesor pidiendo una prórroga"}
+envíale un correo a juan arroba gmail punto com diciendo que llego tarde -> {"accion":"enviar_correo","texto":"a juan arroba gmail punto com diciendo que llego tarde"}
+manda un correo a mamá preguntando cómo sigue -> {"accion":"enviar_correo","texto":"a mamá preguntando cómo sigue"}
+revisa mi correo -> {"accion":"revisar_correo"}
+¿tengo correos nuevos? -> {"accion":"revisar_correo"}
+lee mi bandeja de entrada -> {"accion":"revisar_correo"}
 ¿qué es una maqueta? -> {"accion":"ninguna"}
 ¿qué es una variable en programación? -> {"accion":"ninguna"}
 crea un cuento corto -> {"accion":"ninguna"}
@@ -129,7 +138,7 @@ const PISTAS = new RegExp(
       'mueve\\w*', 'mover\\w*', 'traslad\\w*',
       // "pasa" solo cuenta si va hacia una carpeta: "pasa algo" es conversación.
       'pas[ae]\\w*(?:\\s+\\S+){0,6}?\\s+(?:al\\s+escritorio|a\\s+(?:la\\s+carpeta|documentos|descargas))',
-      'correo\\w*', 'e-?mail\\w*', 'mails?',
+      'correo\\w*', 'e-?mail\\w*', 'mails?', 'bandeja\\w*', 'inbox',
     ].join('|') +
     ')\\b',
 );

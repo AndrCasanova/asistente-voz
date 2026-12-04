@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Revisa tu correo</title>
+  <link rel="stylesheet" href="correo.css">
+</head>
+<body>
+  <main>
+    <h1>Revisa tu correo</h1>
+    <dl id="datos"></dl>
+    <label for="asunto">Asunto</label>
+    <input id="asunto" type="text" maxlength="120" autocomplete="off" disabled>
+    <label for="cuerpo">Mensaje</label>
+    <textarea id="cuerpo" maxlength="2500" disabled></textarea>
+    <p id="aviso" class="aviso">Se enviará de verdad desde tu cuenta.</p>
+    <p id="resultado" role="status"></p>
+    <footer>
+      <button id="enviar" type="button" disabled>Enviar</button>
+      <button id="borrador" type="button" class="secundario" disabled>Abrir como borrador</button>
+      <button id="cancelar" type="button" class="secundario">Cancelar</button>
+    </footer>
+  </main>
+  <script type="module" src="correo.js"></script>
+</body>
+</html>

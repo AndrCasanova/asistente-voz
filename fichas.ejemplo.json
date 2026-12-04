@@ -1,0 +1,54 @@
+{
+  "Universidad (ejemplo)": {
+    "rol": "asistente de una universidad ficticia",
+    "fichas": [
+      {
+        "id": "B01",
+        "titulo": "Biblioteca",
+        "texto": "La biblioteca abre de lunes a viernes de 7:00 a 20:00 y los sábados de 8:00 a 12:00. Con el carnet se pueden llevar hasta 3 libros por 8 días, renovables una vez.",
+        "claves": "biblioteca libro libros prestamo prestar horario sala lectura"
+      },
+      {
+        "id": "C01",
+        "titulo": "Certificados",
+        "texto": "Los certificados de estudio se piden en la oficina de Registro o por el correo de Registro. Tardan unos 3 días hábiles y el primero de cada semestre no tiene costo.",
+        "claves": "certificado certificados constancia estudio registro papel"
+      },
+      {
+        "id": "M01",
+        "titulo": "Matrícula",
+        "texto": "La matrícula se hace en el portal académico y la revisa Registro. Todavía no hay fechas publicadas para el próximo semestre.",
+        "claves": "matricula matricular inscripcion inscribirme semestre fechas"
+      },
+      {
+        "id": "S01",
+        "titulo": "Soporte técnico",
+        "texto": "El soporte técnico atiende en el edificio de sistemas, primer piso, de lunes a viernes de 8:00 a 17:00. Ayuda con la clave del portal, el wifi del campus y los computadores de las salas.",
+        "claves": "soporte tecnico ayuda clave contrasena wifi internet computador portal"
+      }
+    ]
+  },
+  "Pizzería (ejemplo)": {
+    "rol": "asistente de una pizzería ficticia",
+    "fichas": [
+      {
+        "id": "P01",
+        "titulo": "Menú y precios",
+        "texto": "La pizza personal cuesta 18.000 COP, la mediana 32.000 COP y la familiar 48.000 COP. Los sabores son hawaiana, pollo con champiñones y mexicana. La gaseosa de 400 ml cuesta 4.000 COP.",
+        "claves": "menu carta precio precios cuesta valor pizza sabores gaseosa"
+      },
+      {
+        "id": "P02",
+        "titulo": "Horario",
+        "texto": "La pizzería abre todos los días de 12:00 a 22:00, menos los lunes, que descansa.",
+        "claves": "horario hora abren abre cierran cierra atencion dias lunes"
+      },
+      {
+        "id": "P03",
+        "titulo": "Domicilio",
+        "texto": "El domicilio cuesta 3.000 COP dentro de la zona centro y tarda unos 40 minutos. Se pide por teléfono o por WhatsApp, y el pago es en efectivo o por transferencia.",
+        "claves": "domicilio envio entrega pedido pedir telefono whatsapp pago"
+      }
+    ]
+  }
+}

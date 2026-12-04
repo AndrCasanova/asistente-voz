@@ -202,6 +202,14 @@ button[aria-pressed="true"] {
   display: none;
 }
 
+#globo[data-nota]::after {
+  content: attr(data-nota);
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: #a39d92;
+}
+
 #globo.error {
   background: rgba(122, 30, 22, 0.92);
 }

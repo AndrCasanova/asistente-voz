@@ -10,3 +10,4 @@ config.json
 .env
 *.log
 *.parcial
+fichas.json
