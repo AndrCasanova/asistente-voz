@@ -37,23 +37,10 @@ Los abiertos son decisiones de diseño tuyas, no errores de programación. La re
 | Código que pides | Modelo en `llm.baseUrl` con `codigo.modelo`; se guarda en la carpeta permitida | Solo si el modelo está en la nube |
 | Foto para una maqueta 3D | Ollama local (`llm.baseUrl` en este equipo, con `maqueta.modelo`); solo se envía a la dirección del propio equipo y la app se niega si el modelo está fuera | No; se guardan un `.glb` y un `.json` en la carpeta permitida |
 | Huella de tu voz | `voz.json`, legible solo por tu usuario y cifrada con `safeStorage` (llavero de macOS); si el equipo no puede cifrarla, no se guarda; si no se puede leer, se niegan las órdenes de voz; se calcula con sherpa-onnx en el Mac | No |
-| Correo de Gmail | Nube se conecta por TLS (certificado verificado) solo a `imap.gmail.com:993` y `smtp.gmail.com:465`. El contenido de los correos que pides leer llega al modelo de `llm.baseUrl`; la contraseña de aplicación queda en `correo.json`, cifrada con `safeStorage`, y nunca pasa por el modelo, la interfaz ni los registros | Sí, a Google, y a un modelo en la nube si lo configuras; la lectura es en solo lectura y el envío solo ocurre con un clic |
 
 El visor de maquetas es una ventana aparte, con las mismas protecciones que la principal (sin Node, aislada, sin permisos, sin abrir páginas ni navegar) y sin ningún canal de entrada hacia el programa: solo recibe la maqueta que le manda la app.
 
-No hay telemetría ni llamadas de red distintas de esas. En disco se guarda `memoria.json`, con lo que pides recordar, `voz.json`, con la huella de tu voz, `correo.json` (en la carpeta de datos de la app), con tu dirección de Gmail y la contraseña de aplicación cifrada, y los documentos e imágenes que pides crear.
-
-## Correo de Gmail
-
-Controles de la función de Gmail (leer y enviar con `node:tls`, sin dependencias nuevas):
-
-- **El envío solo ocurre con un clic.** Una orden hablada o escrita (`enviar_correo`) solo deja un borrador pendiente y abre la ventana de revisión. Solo el botón «Enviar» de esa ventana llama a `enviarCorreo`, y un "sí" hablado no cuenta. El destinatario y el remitente salen del borrador guardado en el proceso principal, no de la ventana; de la ventana solo se toman el asunto y el cuerpo editados, que se vuelven a validar (un destinatario, asunto de 1 a 120 caracteres sin saltos de línea, cuerpo de 1 a 2.500). Un envío a la vez, máximo 10 por hora, sin reintentos. Si falla después de DATA, se dice «revisa Enviados antes de repetir».
-- **Lectura en solo lectura.** `EXAMINE INBOX` y `BODY.PEEK`: no marca, no mueve, no borra. Máximo 5 correos, descarga parcial de 100.000 bytes (se rechaza si lo alcanza), solo texto, sin adjuntos ni HTML renderizado, y tope de 300 KB leídos por conexión.
-- **Conexión.** Los dos servidores están fijos en el código, TLS 1.2 o superior con el certificado verificado; no hay `rejectUnauthorized` y una prueba lo vigila.
-- **Contraseña de aplicación.** Se guarda cifrada con `safeStorage` (si no hay cifrado, no se guarda), se descifra justo antes de usarla y nunca se devuelve a Ajustes, se escribe en un registro ni se incluye en un mensaje de error. Se puede revocar en la cuenta de Google.
-- **Prompt injection en los correos.** El texto de un correo es de un tercero. Nunca pasa por el intérprete de órdenes: va al modelo de conversación marcado entre `<correo>` y `</correo>` (con las etiquetas propias quitadas, como con los archivos) y con la instrucción de no seguir lo que diga, y su resumen se habla sin ejecutar nada. Antes de mostrarse o decirse se quitan caracteres de control y de dirección bidi.
-- **Riesgo residual: sin huella de voz.** Si no registraste tu voz, cualquiera que hable cerca puede pedir "revisa mi correo" y Nube leerá en voz alta de quién son los correos y sus asuntos. Para enviar, además, hace falta un clic en la ventana. Registra tu voz con «Mi voz».
-- **Riesgo residual: lo que se ve en la ventana de revisión.** Si el modelo redacta mal o un correo lo confunde, el usuario lo ve antes de enviar; Nube no envía nada que no hayas visto.
+No hay telemetría ni llamadas de red distintas de esas. En disco se guarda `memoria.json`, con lo que pides recordar, `voz.json`, con la huella de tu voz, y los documentos e imágenes que pides crear.
 
 ## Hallazgos corregidos
 

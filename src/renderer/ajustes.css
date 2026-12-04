@@ -88,8 +88,7 @@ select {
 }
 
 #avisos:not(:empty),
-#estado.error,
-.avisos-de-fichas {
+#estado.error {
   color: #ffb6ad;
 }
 
@@ -181,68 +180,5 @@ button.cancelar {
 
 .avance {
   color: #9aa6b8;
-  font-size: 12px;
-}
-
-.fichas-editar {
-  margin-top: 8px;
-}
-
-.avisos-de-fichas {
-  margin: 8px 0 0;
-  padding-left: 18px;
-}
-
-#correo label {
-  display: block;
-  margin: 8px 0 3px;
-  font-weight: 600;
-}
-
-#correo input {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 5px 6px;
-  border: 1px solid #2a3140;
-  border-radius: 4px;
-  background: #1c222c;
-  color: inherit;
-  font: inherit;
-}
-
-.correo-botones {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 10px 0 8px;
-}
-
-button.secundario {
-  background: #3a4252;
-}
-
-#correo p {
-  margin: 8px 0 0;
-}
-
-#correo p.error {
-  color: #ffb6ad;
-}
-
-.correo-ayuda {
-  display: block;
-  margin-top: 8px;
-  color: #9aa6b8;
-}
-
-/* La etiqueta y su ayuda van en líneas separadas, como en las tareas. */
-#fichas label,
-#fichas small {
-  display: block;
-}
-
-#fichas small {
-  margin: 2px 0 6px;
-  color: var(--tenue, #8b93a1);
   font-size: 12px;
 }

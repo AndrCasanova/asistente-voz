@@ -21,6 +21,18 @@ const ESQUEMA_DE_BORRADOR = {
   additionalProperties: false,
 };
 
+// Lo que el usuario dijo del correo, sin completar nada: "" donde calló.
+const ESQUEMA_DE_PARTES = {
+  type: 'object',
+  properties: {
+    destinatario: { type: 'string' },
+    asunto: { type: 'string' },
+    contenido: { type: 'string' },
+  },
+  required: ['destinatario', 'asunto', 'contenido'],
+  additionalProperties: false,
+};
+
 // "juan arroba gmail punto com" -> "juan@gmail.com"
 function normalizarDireccion(texto) {
   return texto
@@ -76,6 +88,47 @@ function armarMailto({ para = '', asunto = '', cuerpo = '' }) {
   return { url, recortado };
 }
 
+// Lee las partes dichas por el usuario; siempre devuelve las tres, vacías si faltan.
+function leerPartes(salida) {
+  const vacias = { destinatario: '', asunto: '', contenido: '' };
+  const json = typeof salida === 'string' ? salida.match(/\{[\s\S]*\}/)?.[0] : null;
+  if (!json) return vacias;
+  let partes;
+  try {
+    partes = JSON.parse(json);
+  } catch {
+    return vacias;
+  }
+  const texto = (valor) => (typeof valor === 'string' ? valor.trim() : '');
+  return { destinatario: texto(partes?.destinatario), asunto: texto(partes?.asunto), contenido: texto(partes?.contenido) };
+}
+
+// Quita lo que sobra de una respuesta hablada a "¿a quién va?": "es para mi mamá" -> "mamá".
+function limpiarDestinatario(dicho) {
+  return dicho
+    .trim()
+    .replace(/^[\s"'«“¿¡]+|[\s"'»”.,;!?]+$/g, '')
+    .replace(/^(?:(?:es|va|lo\s+mando|se\s+lo\s+mando|mandaselo|mándaselo|envíaselo|enviaselo|escríbele|escribele)\s+)*(?:a|para)\s+/i, '')
+    .replace(/^(?:mi|mis)\s+/i, '')
+    .trim();
+}
+
+// Deja un asunto presentable: sin comillas ni saltos de línea, con mayúscula y corto.
+// "" si el usuario no quiere ponerlo.
+function limpiarAsunto(dicho) {
+  let asunto = dicho
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[\s"'«“]+|[\s"'»”]+$/g, '');
+  const sinTilde = asunto.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[.!¡¿?]/g, '').trim();
+  if (['sin asunto', 'ninguno', 'ninguna', 'no se', 'no tiene', 'nada', 'cualquiera', 'el que quieras', 'tu eliges'].includes(sinTilde)) return '';
+  asunto = asunto.replace(/^(?:(?:el|con\s+el|con)\s+)?asunto\s*(?:es|sería|seria|:)?\s*/i, '');
+  asunto = asunto.replace(/^[\s"'«“:]+|[\s"'»”.]+$/g, '').trim();
+  if (!asunto) return '';
+  asunto = asunto.slice(0, 120).trim();
+  return asunto.charAt(0).toUpperCase() + asunto.slice(1);
+}
+
 // Lee la respuesta del modelo; null si no es un borrador utilizable.
 function leerBorrador(salida) {
   const json = salida.match(/\{[\s\S]*\}/)?.[0];
@@ -91,4 +144,4 @@ function leerBorrador(salida) {
   return resultado.cuerpo ? resultado : null;
 }
 
-module.exports = { ESQUEMA_DE_BORRADOR, normalizarDireccion, esDireccionValida, buscarContacto, armarMailto, leerBorrador };
+module.exports = { ESQUEMA_DE_BORRADOR, ESQUEMA_DE_PARTES, leerPartes, limpiarDestinatario, limpiarAsunto, normalizarDireccion, esDireccionValida, buscarContacto, armarMailto, leerBorrador };

@@ -118,47 +118,8 @@ test('leerOrden valida mover_archivo: el origen es opcional y el destino obligat
   assert.equal(leerOrden('{"accion":"mover_archivo","destino":"documentos"}'), null);
 });
 
-test('leerOrden valida escribir_correo: necesita lo dictado', () => {
+test('leerOrden valida escribir_correo: el texto es opcional', () => {
   const dictado = 'a juan arroba gmail punto com diciendo que mañana llego tarde';
   assert.equal(leerOrden(JSON.stringify({ accion: 'escribir_correo', texto: dictado })).texto, dictado);
-  assert.equal(leerOrden('{"accion":"escribir_correo"}'), null);
-});
-
-test('leerOrden valida enviar_correo (necesita lo dictado) y revisar_correo (no lleva texto)', () => {
-  const dictado = 'a juan arroba gmail punto com diciendo que llego tarde';
-  assert.equal(leerOrden(JSON.stringify({ accion: 'enviar_correo', texto: dictado })).texto, dictado);
-  assert.equal(leerOrden('{"accion":"enviar_correo"}'), null);
-  assert.equal(leerOrden('{"accion":"enviar_correo","texto":"  "}'), null);
-  assert.deepEqual(leerOrden('{"accion":"revisar_correo"}'), { accion: 'revisar_correo', texto: '', lugar: 'escritorio' });
-  for (const accion of ['revisar_correos', 'enviar_mail', 'leer_correo']) assert.equal(leerOrden(JSON.stringify({ accion, texto: 'x' })), null, accion);
-});
-
-test('pareceOrden reconoce revisar el correo', () => {
-  for (const orden of ['revisa mi correo', '¿tengo correos nuevos?', 'lee mi bandeja de entrada', 'envíale un correo a Juan', 'manda un correo a mamá']) {
-    assert.equal(pareceOrden(orden), true, orden);
-  }
-});
-
-test('el intérprete conoce las dos órdenes nuevas y distingue escribir de enviar, con una sola llamada al modelo', async () => {
-  const { interpretar } = require('../src/main/ordenes');
-  const original = global.fetch;
-  const cuerpos = [];
-  global.fetch = async (_url, { body }) => {
-    cuerpos.push(JSON.parse(body));
-    return { ok: true, json: async () => ({ choices: [{ message: { content: '{"accion":"enviar_correo","texto":"a juan diciendo hola"}' } }] }) };
-  };
-  try {
-    const orden = await interpretar('envíale un correo a juan diciendo hola', { baseUrl: 'http://localhost:11434/v1', modelo: 'x' });
-    assert.deepEqual(orden, { accion: 'enviar_correo', texto: 'a juan diciendo hola', lugar: 'escritorio' });
-  } finally {
-    global.fetch = original;
-  }
-  assert.equal(cuerpos.length, 1);
-  const instrucciones = cuerpos[0].messages[0].content;
-  assert.deepEqual(cuerpos[0].messages[1], { role: 'user', content: 'envíale un correo a juan diciendo hola' });
-  const acciones = cuerpos[0].response_format.json_schema.schema.properties.accion.enum;
-  for (const accion of ['escribir_correo', 'enviar_correo', 'revisar_correo', 'ninguna']) assert.ok(acciones.includes(accion), accion);
-  for (const ejemplo of ['revisa mi correo ->', '¿tengo correos nuevos? ->', 'lee mi bandeja de entrada ->', 'envíale un correo a juan arroba gmail punto com diciendo que llego tarde -> {"accion":"enviar_correo"', 'manda un correo a mamá preguntando cómo sigue -> {"accion":"enviar_correo"', 'prepara un correo para mamá preguntando cómo sigue -> {"accion":"escribir_correo"', 'escríbele un correo a juan arroba gmail punto com diciendo que mañana llego tarde -> {"accion":"escribir_correo"']) {
-    assert.ok(instrucciones.includes(ejemplo), ejemplo);
-  }
+  assert.equal(leerOrden('{"accion":"escribir_correo"}').texto, '');
 });

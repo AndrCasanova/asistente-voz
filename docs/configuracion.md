@@ -141,6 +141,4 @@ Lo que falte, Ajustes lo dice: para Ollama, `ollama pull nombre-del-modelo`; par
 
 ## Archivos personales
 
-Las fichas de información (`fichas.json`) se explican en [`uso.md`](uso.md#fichas-de-información) y también son tuyas y no se suben al repositorio.
-
 `config.json`, `voz.json` (tu huella de voz), `memoria.json`, `modelos.json`, y los modelos descargados son tuyos y no se suben al repositorio (están en `.gitignore`). Tu personaje `.vrm` no está en `.gitignore`: si no quieres publicarlo, no lo agregues con `git add`. La lista completa está en [`desarrollo.md`](desarrollo.md#archivos-que-no-se-suben).

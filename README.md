@@ -66,8 +66,7 @@ Nube solo responde cuando la nombran: di "Nube" o "Hey Nube" antes de la orden. 
 - "Nube, resume el PDF del parcial."
 - "Nube, hazme un Word sobre el ciclo del agua y guárdalo en documentos."
 - "Nube, mueve el informe de descargas a documentos."
-- "Nube, escríbele un correo a mamá preguntando cómo sigue." Abre un borrador; tú lo envías.
-- "Nube, revisa mi correo." Con tu Gmail conectado en Ajustes, lee y resume tus últimos correos; para enviar, abre una ventana donde pulsas Enviar.
+- "Nube, quiero mandar un correo." Te pregunta a quién, el asunto y qué decir, y abre la app de correo; tú lo envías.
 - "Nube, prográmame una calculadora en Python." Guarda el archivo y lo abre como texto; nunca lo ejecuta.
 - "Nube, hazme una maqueta 3D de la foto del gato."
 - Pulsa Mi voz y lee las cinco frases para que Nube te reconozca y no obedezca órdenes de otras voces.
@@ -85,8 +84,7 @@ El botón Ajustes abre una ventana con los datos de tu equipo, los modelos que u
 | Crear documentos de Word | Sí | Sí |
 | Escribir código (se abre como texto, no se ejecuta) | Sí, en el Bloc de notas | Sí |
 | Mover archivos, crear y abrir carpetas, mover a la papelera | Sí | Sí |
-| Borradores de correo | Sí | Sí |
-| Gmail: leer, resumir y enviar con tu confirmación | Sí | Sí |
+| Correo guiado (abre tu app de correo; no envía) | Sí | Sí |
 | Buscar en internet | Sí | Sí |
 | Maquetas 3D desde una foto | Sí | Sí |
 | Crear imágenes | No | Sí, con Draw Things |

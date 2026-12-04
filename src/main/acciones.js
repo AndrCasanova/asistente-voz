@@ -22,8 +22,7 @@ const {
   exigirDentroDeVerdad,
   FUERA_DE_CARPETAS,
 } = require('./archivos');
-const { normalizarDireccion, esDireccionValida, buscarContacto, armarMailto, leerBorrador } = require('./correo');
-const { limpiarParaMostrar, nombreVisible } = require('./gmail');
+const { normalizarDireccion, esDireccionValida, buscarContacto, armarMailto, leerBorrador, leerPartes, limpiarDestinatario, limpiarAsunto } = require('./correo');
 const { documentoWord } = require('./docx');
 const { leerRespuesta } = require('./codigo');
 const { glbDe, fotoValida, BYTES_MAXIMOS_DE_FOTO } = require('./maqueta');
@@ -209,20 +208,12 @@ async function leerEncontrado({ lugar, archivo }) {
   return { lectura: { nombre, ...recortar(extraido, CARACTERES_POR_LECTURA) } };
 }
 
-const ORDINALES = {
-  uno: 0, primero: 0, primera: 0, 1: 0,
-  dos: 1, segundo: 1, segunda: 1, 2: 1,
-  tres: 2, tercero: 2, tercera: 2, 3: 2,
-  cuatro: 3, cuarto: 3, cuarta: 3, 4: 3,
-  cinco: 4, quinto: 4, quinta: 4, 5: 4,
-};
-
-const clavesDeArchivo = (opcion) => [...palabrasClave(path.parse(opcion.archivo).name), ...palabrasClave(opcion.lugar)];
+const ORDINALES = { uno: 0, primero: 0, primera: 0, 1: 0, dos: 1, segundo: 1, segunda: 1, 2: 1, tres: 2, tercero: 2, tercera: 2, 3: 2 };
 
 // Dice cuál de las opciones eligió el usuario, o -1 si no se entiende: por
 // número, "el último" o una parte del nombre o de la carpeta que solo una
 // opción tenga.
-function opcionElegida(dicho, opciones, clavesDe = clavesDeArchivo) {
+function opcionElegida(dicho, opciones) {
   const palabras = palabrasClave(dicho);
   const ordinal = palabras.find((palabra) => Object.hasOwn(ORDINALES, palabra) || palabra === 'ultimo' || palabra === 'ultima');
   if (ordinal) {
@@ -231,15 +222,13 @@ function opcionElegida(dicho, opciones, clavesDe = clavesDeArchivo) {
   }
   if (!palabras.length) return -1;
   const coinciden = opciones.flatMap((opcion, indice) => {
-    const claves = clavesDe(opcion);
-    return palabras.every((palabra) => claves.includes(palabra)) ? [indice] : [];
+    const delArchivo = [...palabrasClave(path.parse(opcion.archivo).name), ...palabrasClave(opcion.lugar)];
+    return palabras.every((palabra) => delArchivo.includes(palabra)) ? [indice] : [];
   });
   return coinciden.length === 1 ? coinciden[0] : -1;
 }
 
-// Los documentos se ofrecen de a tres; los correos, de a cinco.
 const NUMEROS = ['uno', 'dos', 'tres'];
-const NUMEROS_DE_CORREO = [...NUMEROS, 'cuatro', 'cinco'];
 
 function elegirDocumento(opciones, { encabezado = 'Encontré varios', pregunta = '¿Cuál leo?', alElegir = leerEncontrado } = {}) {
   const nombres = opciones.map(({ archivo }) => path.parse(archivo).name);
@@ -426,97 +415,107 @@ async function moverUnArchivo({ texto, lugar, destino }) {
   });
 }
 
-// Pide el borrador al modelo y resuelve el destinatario: una dirección dictada
-// o un nombre de correo.contactos. `para` queda vacío si no hay ninguno.
-async function prepararBorrador(texto, { redactarCorreo, contactosDeCorreo }) {
-  const borrador = leerBorrador(await redactarCorreo(texto));
-  if (!borrador) return null;
-  const dicho = borrador.destinatario;
-  let para = '';
-  if (dicho) {
-    const dictada = normalizarDireccion(dicho);
-    para = esDireccionValida(dictada) ? dictada : (buscarContacto(dicho, contactosDeCorreo) ?? '');
-  }
-  return { borrador, para, dicho, sinContacto: dicho && !para ? dicho : null };
+// Resuelve lo que dijo el usuario a una dirección: dictada ("juan arroba gmail
+// punto com") o un nombre de correo.contactos. `nombre` sirve para el saludo.
+function resolverDestinatario(dicho, contactos) {
+  const limpio = limpiarDestinatario(dicho);
+  if (!limpio) return null;
+  const dictada = normalizarDireccion(limpio);
+  if (esDireccionValida(dictada)) return { direccion: dictada, nombre: '' };
+  const direccion = buscarContacto(limpio, contactos);
+  if (!direccion) return null;
+  return { direccion, nombre: limpio.charAt(0).toUpperCase() + limpio.slice(1) };
 }
 
-// Solo prepara un borrador: no pide confirmación porque abrirlo no envía nada.
-// `sinCuenta` es cuando se pidió enviar y no hay Gmail configurado.
-async function escribirCorreo({ texto }, entorno, { sinCuenta = false } = {}) {
-  const { esperar, abrirCorreo: abrirBorrador } = entorno;
-  await esperar('Te preparo el borrador, dame un momento.');
-  const preparado = await prepararBorrador(texto, entorno);
-  if (!preparado) return fallo('No me salió el borrador. Pídemelo con otras palabras.');
-  const { borrador, para, sinContacto } = preparado;
-  const { url, recortado } = armarMailto({ para, asunto: borrador.asunto, cuerpo: borrador.cuerpo });
-  await abrirBorrador(url);
-
-  const tema = borrador.asunto.replace(/\s+/g, ' ');
-  const aviso = recortado ? ' El mensaje era muy largo y lo recorté.' : '';
-  const previo = sinCuenta ? 'No tengo tu Gmail configurado; te dejé un borrador. ' : '';
-  if (sinContacto) {
-    return hecho(`${previo}No tengo el correo de ${sinContacto}; lo dejé vacío. Puedes agregarlo en config.json, en correo.contactos. Abrí el borrador con el asunto '${tema}'.${aviso} Revísalo y envíalo tú.`);
-  }
-  const quien = para ? `para ${para}` : 'sin destinatario';
-  if (sinCuenta) return hecho(`${previo}Es ${quien}, con el asunto '${tema}'.${aviso} Revísalo y envíalo tú.`);
-  return hecho(`Te abrí un borrador ${quien} con el asunto '${tema}'.${aviso} Revísalo y envíalo tú.`);
-}
-
-// Nunca envía por su cuenta: deja el correo pendiente en la ventana de
-// revisión, y solo el botón Enviar de esa ventana lo manda.
-async function enviarCorreoReal(orden, entorno) {
-  if (!entorno.cuentaDeCorreo?.()) return escribirCorreo(orden, entorno, { sinCuenta: true });
-  await entorno.esperar('Te preparo el correo, dame un momento.');
-  const preparado = await prepararBorrador(orden.texto, entorno);
-  if (!preparado) return fallo('No me salió el correo. Pídemelo con otras palabras.');
-  const { borrador, para, dicho } = preparado;
-  if (!para) return fallo('¿A qué dirección lo envío? Puedes agregarla en contactos.');
-
-  const asunto = borrador.asunto.replace(/[\r\n\0]+/g, ' ').trim().slice(0, 120) || 'Sin asunto';
-  const cuerpo = borrador.cuerpo.replace(/\0/g, '');
-  if (cuerpo.length > 2500) return fallo('El correo me salió de más de 2.500 caracteres. Pídemelo más corto.');
-  const quien = limpiarParaMostrar(esDireccionValida(normalizarDireccion(dicho)) ? para : dicho).replace(/\s+/g, ' ').trim().slice(0, 40) || para;
-  if (!entorno.proponerEnvio({ para, asunto, cuerpo, quien })) return fallo('Estoy enviando otro correo; espera a que termine.');
-  return hecho(`Te muestro el correo para ${quien}. Revísalo y pulsa Enviar si está bien.`);
-}
-
-const caracteres = (texto, maximo) => (texto.length > maximo ? `${texto.slice(0, maximo - 1).trimEnd()}…` : texto);
-
-// El correo es de un tercero: solo se lee, se resume y se cuenta. Nada de lo
-// que diga el texto puede disparar otra acción.
-async function revisarCorreo(_orden, entorno) {
-  const { cuentaDeCorreo, listarCorreos, leerUnCorreo, resumirCorreo, nota, esperar } = entorno;
-  if (!cuentaDeCorreo?.()) return fallo('Primero configura tu Gmail en Ajustes.');
-  await esperar('Reviso tu bandeja, dame un momento.');
-  let correos;
-  try {
-    correos = await listarCorreos();
-  } catch (error) {
-    return fallo(`No pude revisar tu correo: ${error.message}`);
-  }
-  if (!correos.length) return hecho('No tienes correos en la bandeja de entrada.');
-
-  const lista = correos.map(({ de, asunto }, i) => `${NUMEROS_DE_CORREO[i]}, de ${nombreVisible(de)}, «${caracteres(asunto.replace(/\s+/g, ' '), 60)}»`);
-  const claves = ({ de, asunto }) => [...palabrasClave(nombreVisible(de)), ...palabrasClave(asunto)];
-  return {
-    preguntar: `Tus últimos correos: ${lista.join('; ')}. ¿Cuál te resumo?`,
-    alResponder: async (dicho) => {
-      const indice = opcionElegida(dicho, correos, claves);
-      if (indice < 0) return fallo('No entendí cuál. Pídemelo otra vez.');
-      const { uid, de, asunto } = correos[indice];
-      await esperar('Déjame leerlo.');
-      let correo;
-      try {
-        correo = await leerUnCorreo(uid);
-      } catch (error) {
-        return fallo(`No pude leer ese correo: ${error.message}`);
-      }
-      if (!correo.texto) return fallo('Ese correo no tiene texto que pueda leer.');
-      const resumen = await resumirCorreo(`De: ${correo.de}\nAsunto: ${correo.asunto}\n\n${correo.texto}`);
-      nota?.(`De: ${de}  Asunto: ${asunto}`);
-      return hecho(resumen);
-    },
+// Pregunta a quién va, el asunto y el contenido (solo lo que el usuario no dijo
+// ya), prepara el borrador y lo abre en la app de correo. Nube nunca envía.
+// El estado de las preguntas encadenadas vive en este cierre.
+async function escribirCorreo({ texto }, entorno) {
+  const { esperar, redactarCorreo, extraerPartesDeCorreo, contactosDeCorreo, abrirCorreo: abrirBorrador } = entorno;
+  const dicho = leerPartes(await extraerPartesDeCorreo(texto ?? ''));
+  const estado = {
+    para: '',
+    nombre: '',
+    paraListo: false,
+    sinDestinatario: false,
+    intentosDePara: 0,
+    ultimoNombre: '',
+    asunto: limpiarAsunto(dicho.asunto),
+    asuntoListo: false,
+    contenido: dicho.contenido,
+    intentosDeContenido: 0,
   };
+  estado.asuntoListo = estado.asunto !== '';
+
+  if (dicho.destinatario) {
+    const resuelto = resolverDestinatario(dicho.destinatario, contactosDeCorreo);
+    if (resuelto) Object.assign(estado, { para: resuelto.direccion, nombre: resuelto.nombre, paraListo: true });
+    else Object.assign(estado, { intentosDePara: 1, ultimoNombre: limpiarDestinatario(dicho.destinatario) });
+  }
+
+  const preguntarPara = () => ({
+    preguntar:
+      estado.intentosDePara === 0
+        ? '¿A quién va el correo?'
+        : `No tengo el correo de ${estado.ultimoNombre}. Dímelo como juan arroba gmail punto com, o agrégalo en contactos en config.json.`,
+    alResponder: async (respuesta) => {
+      const resuelto = resolverDestinatario(respuesta, contactosDeCorreo);
+      if (resuelto) Object.assign(estado, { para: resuelto.direccion, nombre: resuelto.nombre, paraListo: true });
+      else {
+        estado.intentosDePara += 1;
+        estado.ultimoNombre = limpiarDestinatario(respuesta) || estado.ultimoNombre;
+        if (estado.intentosDePara >= 2) Object.assign(estado, { paraListo: true, sinDestinatario: true });
+      }
+      return siguiente();
+    },
+  });
+
+  const preguntarAsunto = () => ({
+    preguntar: '¿Cuál es el asunto?',
+    alResponder: async (respuesta) => {
+      // Vacío (sin asunto, ninguno, no sé): lo propone la redacción.
+      estado.asunto = limpiarAsunto(respuesta);
+      estado.asuntoListo = true;
+      return siguiente();
+    },
+  });
+
+  const preguntarContenido = () => ({
+    preguntar: '¿Qué quieres decir en el correo?',
+    alResponder: async (respuesta) => {
+      estado.contenido = respuesta.trim();
+      if (!estado.contenido) {
+        estado.intentosDeContenido += 1;
+        if (estado.intentosDeContenido >= 2) return fallo('Sin saber qué decir no puedo preparar el correo. Pídemelo otra vez cuando quieras.');
+      }
+      return siguiente();
+    },
+  });
+
+  async function terminar() {
+    await esperar('Te preparo el correo, dame un momento.');
+    const borrador = leerBorrador(await redactarCorreo({ contenido: estado.contenido, asunto: estado.asunto, nombre: estado.nombre }));
+    if (!borrador) return fallo('No me salió el correo. Pídemelo con otras palabras.');
+
+    const asunto = estado.asunto || borrador.asunto.replace(/\s+/g, ' ').trim();
+    const { url, recortado } = armarMailto({ para: estado.para, asunto, cuerpo: borrador.cuerpo });
+    await abrirBorrador(url);
+
+    const quien = estado.para ? `para ${estado.nombre || estado.para}` : 'sin destinatario';
+    const partes = [`Listo, te abrí el correo ${quien} con el asunto «${asunto}». Revísalo en tu app de correo y envíalo desde ahí.`];
+    if (estado.sinDestinatario) partes.push('Lo dejé sin destinatario; complétalo en el correo.');
+    if (recortado) partes.push('El mensaje era muy largo y quedó recortado.');
+    return hecho(partes.join(' '));
+  }
+
+  function siguiente() {
+    if (!estado.paraListo) return preguntarPara();
+    if (!estado.asuntoListo) return preguntarAsunto();
+    if (!estado.contenido) return preguntarContenido();
+    return terminar();
+  }
+
+  return siguiente();
 }
 
 // La foto la soltó el usuario en la ventana: no sale del modelo, así que esta
@@ -547,8 +546,6 @@ const ACCIONES = {
   ajustar_maqueta: ajustarMaqueta,
   mover_archivo: moverUnArchivo,
   escribir_correo: escribirCorreo,
-  enviar_correo: enviarCorreoReal,
-  revisar_correo: revisarCorreo,
   maqueta_de_foto_soltada: maquetaDeFotoSoltada,
 };
 

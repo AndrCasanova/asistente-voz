@@ -71,7 +71,6 @@ Están en `.gitignore`:
 - `herramientas/`: whisper.cpp para Windows.
 - `*.vroid`: los proyectos de VRoid Studio.
 - `memoria.json`: lo que le pides recordar.
-- `fichas.json`: tus fichas de información.
 - `voz.json`: la huella de tu voz.
 - `modelos.json`: los modelos que elegiste en Ajustes.
 - `config.json`: tu configuración.

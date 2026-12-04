@@ -45,9 +45,8 @@ const PARA_EL_PROMPT = [
 const mayuscula = (texto) => texto.charAt(0).toUpperCase() + texto.slice(1);
 
 // Cada palabra del prompt se paga en tiempo: lo estable va primero para que
-// Ollama reutilice lo ya calculado, y lo que cambia (perfil de fichas, recuerdos,
-// hora) al final.
-function armarInstrucciones({ nombre, usuario, personalidad, plataforma = process.platform, recuerdos = [], perfilActivo, ahora }) {
+// Ollama reutilice lo ya calculado, y lo que cambia (recuerdos, hora) al final.
+function armarInstrucciones({ nombre, usuario, personalidad, plataforma = process.platform, recuerdos = [], ahora }) {
   const partes = [
     `Te llamas ${nombre}. Vives en el escritorio del usuario y hablas con él por voz. Tu forma de ser: ${personalidad}. ` +
       `Hablas en primera persona: si te preguntan tu nombre, responde «Me llamo ${nombre}». ` +
@@ -65,18 +64,10 @@ function armarInstrucciones({ nombre, usuario, personalidad, plataforma = proces
     'Empieza siempre con tu emoción entre corchetes: [alegre], [triste], [sorprendida], [enojada] o ' +
       '[neutral]. Ejemplo: [alegre] ¡Hola! ¿En qué andas?',
 
-    perfilActivo ? lineaDeFichas(perfilActivo) : '',
     recuerdos.length ? `El usuario te pidió recordar:\n${recuerdos.map((recuerdo) => `- ${recuerdo}`).join('\n')}` : '',
     ahora ? `Ahora es ${ahora}.` : '',
   ];
   return partes.filter(Boolean).join('\n\n');
-}
-
-function lineaDeFichas({ nombre, rol }) {
-  return (
-    `Tienes activas las fichas de «${nombre}»${rol ? ` (${rol})` : ''}. ` +
-    'Si te preguntan algo de ese tema y no te paso fichas, di que no tienes ese dato; no lo inventes.'
-  );
 }
 
 function unir(elementos) {

@@ -43,21 +43,6 @@ test('armarInstrucciones pone lo estable antes que los recuerdos y la hora', () 
   assert.deepEqual([...posiciones].sort((a, b) => a - b), posiciones);
 });
 
-test('armarInstrucciones pone la línea del perfil de fichas después de lo estable y antes de los recuerdos', () => {
-  const perfilActivo = { nombre: 'Pizzería (ejemplo)', rol: 'asistente de una pizzería ficticia' };
-  const texto = armarInstrucciones({ ...base, recuerdos: ['mi perro se llama Toby'], perfilActivo });
-  const orden = ['Te llamas', 'como orden sabes', 'emoción entre corchetes', 'Tienes activas las fichas de «Pizzería (ejemplo)» (asistente de una pizzería ficticia).', 'te pidió recordar', 'Ahora es'];
-  const posiciones = orden.map((parte) => texto.indexOf(parte));
-  assert.ok(posiciones.every((p) => p >= 0), posiciones.join());
-  assert.deepEqual([...posiciones].sort((a, b) => a - b), posiciones);
-  assert.match(texto, /no te paso fichas, di que no tienes ese dato; no lo inventes\./);
-  // Sin perfil activo no queda rastro, y el comienzo no cambia.
-  const sin = armarInstrucciones({ ...base, recuerdos: ['mi perro se llama Toby'] });
-  assert.doesNotMatch(sin, /fichas/);
-  assert.equal(texto.slice(0, texto.indexOf('Tienes activas')), sin.slice(0, texto.indexOf('Tienes activas')));
-  assert.match(armarInstrucciones({ ...base, perfilActivo: { nombre: 'X', rol: '' } }), /fichas de «X»\. Si te preguntan/);
-});
-
 test('con recuerdos distintos el comienzo es idéntico', () => {
   const uno = armarInstrucciones({ ...base, recuerdos: ['a'] });
   const dos = armarInstrucciones({ ...base, recuerdos: ['b', 'c'], ahora: 'sábado' });

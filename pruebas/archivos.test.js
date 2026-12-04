@@ -312,19 +312,6 @@ test('si hay varios documentos parecidos, pregunta cuál y entiende la elección
   assert.equal((await encadenado.alResponder('dos')).lectura.texto, 'mensual');
 });
 
-test('los documentos se siguen ofreciendo de a tres, aunque haya más y existan "cuatro" y "cinco" para los correos', async () => {
-  crear('Desktop/Cuenta enero.txt', 'enero', new Date('2024-01-01'));
-  crear('Desktop/Cuenta febrero.txt', 'febrero', new Date('2024-02-01'));
-  crear('Desktop/Cuenta marzo.txt', 'marzo', new Date('2024-03-01'));
-  crear('Desktop/Cuenta abril.txt', 'abril', new Date('2024-04-01'));
-  crear('Desktop/Cuenta mayo.txt', 'mayo', new Date('2024-05-01'));
-  const pregunta = await ejecutarOrden({ accion: 'leer_archivo', texto: 'cuenta', lugar: 'escritorio' }, {});
-  assert.match(pregunta.preguntar, /^Encontré varios: uno, [^;]+; dos, [^;]+; tres, [^;]+\. ¿Cuál leo\?$/);
-  assert.doesNotMatch(pregunta.preguntar, /cuatro|cinco/);
-  const noEntendido = { hecho: false, frase: 'No entendí cuál. Pídemelo otra vez.' };
-  for (const dicho of ['cuatro', 'el cuarto', '5', 'quinto']) assert.deepEqual(await pregunta.alResponder(dicho), noEntendido, dicho);
-});
-
 test('dos opciones con el mismo nombre se distinguen por la extensión', async () => {
   crear('Desktop/Agenda.txt', 'a', new Date('2024-01-01'));
   crear('Desktop/Agenda.md', 'b', new Date('2025-01-01'));

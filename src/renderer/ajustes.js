@@ -9,8 +9,6 @@ const avisos = document.getElementById('avisos');
 const tareas = document.getElementById('tareas');
 const botonGuardar = document.getElementById('guardar');
 const estado = document.getElementById('estado');
-const fichas = document.getElementById('fichas');
-const correo = document.getElementById('correo');
 
 const etiquetas = { sistema: 'Sistema', procesador: 'Procesador', memoria: 'Memoria', grafica: 'Gráfica', aceleracion: 'Aceleración' };
 
@@ -197,188 +195,8 @@ function pintarTarea(datos) {
   return caja;
 }
 
-function pintarFichas(datos) {
-  const elegida = fichas.querySelector('select')?.value;
-  const etiqueta = document.createElement('label');
-  etiqueta.htmlFor = 'fichas-activas';
-  etiqueta.textContent = 'Fichas activas';
-  const ayuda = document.createElement('small');
-  ayuda.textContent = 'Si lo que preguntas coincide con las fichas del perfil, Nube responde solo con esos datos.';
-
-  const selector = document.createElement('select');
-  selector.id = 'fichas-activas';
-  const ninguna = document.createElement('option');
-  ninguna.value = '';
-  ninguna.textContent = 'Ninguna';
-  selector.append(ninguna);
-  for (const perfil of datos.perfiles) {
-    const opcion = document.createElement('option');
-    opcion.value = perfil.nombre;
-    opcion.textContent = `${perfil.nombre} (${perfil.cantidad} ${perfil.cantidad === 1 ? 'ficha' : 'fichas'})`;
-    selector.append(opcion);
-  }
-  // Al volver de editar el archivo se conserva lo que ya había elegido sin guardar.
-  const nombres = datos.perfiles.map((perfil) => perfil.nombre);
-  selector.value = [elegida, datos.activas].find((nombre) => nombre !== undefined && (nombre === '' || nombres.includes(nombre))) ?? '';
-
-  const rol = document.createElement('p');
-  rol.className = 'uso';
-  const rolDe = () => datos.perfiles.find((perfil) => perfil.nombre === selector.value)?.rol ?? '';
-  rol.textContent = rolDe();
-  selector.addEventListener('change', () => {
-    rol.textContent = rolDe();
-    mostrarEstado('');
-  });
-
-  const editar = document.createElement('button');
-  editar.type = 'button';
-  editar.className = 'fichas-editar';
-  editar.textContent = 'Editar fichas';
-  editar.addEventListener('click', editarFichas);
-
-  fichas.replaceChildren(etiqueta, ayuda, selector, rol, editar);
-  if (datos.avisos.length) {
-    const lista = document.createElement('ul');
-    lista.className = 'avisos-de-fichas';
-    for (const aviso of datos.avisos) {
-      const item = document.createElement('li');
-      item.textContent = aviso;
-      lista.append(item);
-    }
-    fichas.append(lista);
-  }
-}
-
-async function editarFichas() {
-  try {
-    const respuesta = await window.ajustes.editarFichas();
-    if (respuesta?.error) return mostrarEstado(respuesta.error, true);
-    pintarFichas(respuesta);
-    mostrarEstado('Abrí fichas.json. Al guardarlo en el editor, vuelve aquí para verlo.');
-  } catch {
-    mostrarEstado('No pude abrir las fichas.', true);
-  }
-}
-
-// Al volver del editor se relee solo la sección de fichas, para no pisar
-// elecciones de modelos que aún no se guardaron.
-function recargarFichas() {
-  window.ajustes.leer().then((datos) => datos?.fichas && pintarFichas(datos.fichas), () => {});
-}
-
-// La sección de correo se arma una sola vez: así lo escrito en los campos no se
-// pierde cuando el resto de Ajustes se vuelve a pintar.
-const campos = {};
-
-function construirCorreo() {
-  const estadoDeCuenta = document.createElement('p');
-  estadoDeCuenta.className = 'uso';
-  const etiquetaDireccion = document.createElement('label');
-  etiquetaDireccion.htmlFor = 'correo-usuario';
-  etiquetaDireccion.textContent = 'Dirección de Gmail';
-  const direccion = document.createElement('input');
-  direccion.id = 'correo-usuario';
-  direccion.type = 'text';
-  direccion.autocomplete = 'off';
-  direccion.maxLength = 254;
-  const etiquetaClave = document.createElement('label');
-  etiquetaClave.htmlFor = 'correo-clave';
-  etiquetaClave.textContent = 'Contraseña de aplicación (16 letras)';
-  const clave = document.createElement('input');
-  clave.id = 'correo-clave';
-  clave.type = 'password';
-  clave.autocomplete = 'off';
-  clave.maxLength = 64;
-
-  const boton = (texto, clase, accion) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = clase;
-    b.textContent = texto;
-    b.addEventListener('click', accion);
-    return b;
-  };
-  const guardarBoton = boton('Guardar', 'correo-boton', guardarCorreo);
-  const probarBoton = boton('Probar conexión', 'correo-boton secundario', probarCorreo);
-  const quitarBoton = boton('Quitar cuenta', 'correo-boton secundario', quitarCorreo);
-  const filaDeBotones = document.createElement('div');
-  filaDeBotones.className = 'correo-botones';
-  filaDeBotones.append(guardarBoton, probarBoton, quitarBoton);
-
-  const enlace = boton('Crear contraseña de aplicación', 'correo-boton secundario', abrirEnlaceDeContrasenas);
-  const mensaje = document.createElement('p');
-  mensaje.setAttribute('role', 'status');
-  const ayuda = document.createElement('small');
-  ayuda.className = 'correo-ayuda';
-  ayuda.textContent =
-    'Hace falta tener activada la verificación en dos pasos en tu cuenta de Google. ' +
-    'La contraseña se guarda cifrada en este equipo y puedes revocarla cuando quieras en tu cuenta de Google.';
-
-  correo.append(estadoDeCuenta, etiquetaDireccion, direccion, etiquetaClave, clave, filaDeBotones, enlace, mensaje, ayuda);
-  Object.assign(campos, { estadoDeCuenta, direccion, clave, mensaje, botones: [guardarBoton, probarBoton, quitarBoton, enlace] });
-}
-
-function mostrarCorreo(texto, error = false) {
-  campos.mensaje.textContent = texto;
-  campos.mensaje.classList.toggle('error', error);
-}
-
-function pintarCorreo(datos) {
-  const usuario = datos?.usuario ?? null;
-  campos.estadoDeCuenta.textContent = usuario ? `Conectado como ${usuario}` : 'Sin configurar';
-  if (usuario && !campos.direccion.value) campos.direccion.value = usuario;
-}
-
-// Nunca se vuelve a pintar la contraseña: después de guardar, el campo queda vacío.
-async function conCorreo(trabajo, falla) {
-  for (const b of campos.botones) b.disabled = true;
-  try {
-    return await trabajo();
-  } catch {
-    mostrarCorreo(falla, true);
-    return null;
-  } finally {
-    for (const b of campos.botones) b.disabled = false;
-  }
-}
-
-async function guardarCorreo() {
-  const respuesta = await conCorreo(() => window.ajustes.correoGuardar(campos.direccion.value.trim(), campos.clave.value), 'No pude guardar la cuenta.');
-  if (!respuesta) return;
-  if (respuesta.error) return mostrarCorreo(respuesta.error, true);
-  campos.clave.value = '';
-  pintarCorreo(respuesta.correo);
-  mostrarCorreo(respuesta.aviso ? `Guardada. ${respuesta.aviso}` : 'Guardada.');
-}
-
-async function probarCorreo() {
-  mostrarCorreo('Probando...');
-  const respuesta = await conCorreo(() => window.ajustes.correoProbar(), 'No pude probar la conexión.');
-  if (!respuesta) return;
-  mostrarCorreo(respuesta.error ?? respuesta.mensaje, Boolean(respuesta.error));
-}
-
-async function quitarCorreo() {
-  const respuesta = await conCorreo(() => window.ajustes.correoQuitar(), 'No pude quitar la cuenta.');
-  if (!respuesta) return;
-  if (respuesta.error) return mostrarCorreo(respuesta.error, true);
-  campos.direccion.value = '';
-  campos.clave.value = '';
-  pintarCorreo(respuesta.correo);
-  mostrarCorreo('Cuenta quitada.');
-}
-
-async function abrirEnlaceDeContrasenas() {
-  const respuesta = await conCorreo(() => window.ajustes.correoEnlace(), 'No pude abrir el navegador.');
-  if (respuesta?.error) mostrarCorreo(respuesta.error, true);
-}
-
-construirCorreo();
-
 function pintar(datos) {
   pintarEquipo(datos.equipo);
-  pintarFichas(datos.fichas);
-  pintarCorreo(datos.correo);
   avisos.textContent = datos.avisos.join(' ');
   tareas.replaceChildren(...datos.tareas.map(pintarTarea));
 }
@@ -386,8 +204,6 @@ function pintar(datos) {
 async function guardar() {
   const preferencias = {};
   for (const selector of tareas.querySelectorAll('select')) preferencias[selector.dataset.tarea] = selector.value;
-  const perfil = document.getElementById('fichas-activas');
-  if (perfil) preferencias.fichas = perfil.value || null;
   botonGuardar.disabled = true;
   try {
     const respuesta = await window.ajustes.guardar(preferencias);
@@ -402,5 +218,4 @@ async function guardar() {
 }
 
 botonGuardar.addEventListener('click', guardar);
-window.addEventListener('focus', recargarFichas);
 window.ajustes.leer().then(pintar, () => mostrarEstado('No pude leer los ajustes.', true));
