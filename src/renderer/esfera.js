@@ -18,6 +18,13 @@ const TAU_DE_VOZ = 0.039;
 const TAU_DE_ESTADO = 0.2;
 const TAU_DE_OIDO = 0.06;
 const TAU_DE_PREGUNTA = 0.3;
+const TAU_DE_ANILLO = 0.25;
+// Anillo exterior que respira mientras escucha: radio sobre R, cuánto respira,
+// periodo en milisegundos y opacidad máxima.
+const ANILLO_RADIO = 1.2;
+const ANILLO_RESPIRO = 0.04;
+const ANILLO_PERIODO = 1600;
+const ANILLO_OPACIDAD = 0.4;
 
 // Reacciones, en milisegundos.
 const DURACION_DEL_PULSO = 600;
@@ -46,8 +53,8 @@ const AJUSTE_DE_EMOCION = {
 
 const OBJETIVOS = {
   reposo: { escala: 1, brillo: 0.7, velocidad: 0.5, giro: 0 },
-  atenta: { escala: 1.02, brillo: 1, velocidad: 0.8, giro: 0 },
-  escuchando: { escala: 1, brillo: 0.95, velocidad: 0.9, giro: 0 },
+  atenta: { escala: 1.02, brillo: 0.88, velocidad: 0.8, giro: 0 },
+  escuchando: { escala: 1.02, brillo: 1.1, velocidad: 1, giro: 0 },
   pensando: { escala: 1, brillo: 1, velocidad: 1.6, giro: 1 },
   hablando: { escala: 1.03, brillo: 1.05, velocidad: 1.3, giro: 0 },
   silenciado: { escala: 0.96, brillo: 0.25, velocidad: 0.3, giro: 0 },
@@ -120,6 +127,7 @@ export class Esfera {
   #pregunta = false;
   #ladeo = 0;
   #oido = 0;
+  #anillo = 0;
   #ultimo = null;
   #marco = null;
   #lento = 1;
@@ -238,6 +246,7 @@ export class Esfera {
     this.#voz = acercar(this.#voz, objetivoVoz, dt, TAU_DE_VOZ);
     const objetivoOido = this.#estado === 'escuchando' ? Math.max(0, Math.min(1, this.nivelDeEscucha())) : 0;
     this.#oido = acercar(this.#oido, objetivoOido, dt, TAU_DE_OIDO);
+    this.#anillo = acercar(this.#anillo, this.#estado === 'escuchando' ? 1 : 0, dt, TAU_DE_ANILLO);
     this.#ladeo = acercar(this.#ladeo, this.#pregunta ? 1 : 0, dt, TAU_DE_PREGUNTA);
 
     const destino = enSilencio ? { x: 0, y: 0 } : this.#mirada;
@@ -379,6 +388,16 @@ export class Esfera {
     ctx.beginPath();
     ctx.arc(cx, cy, R - 0.6, 0, Math.PI * 2);
     ctx.stroke();
+
+    if (this.#anillo > 0.01) {
+      const respira = (Math.sin((t / ANILLO_PERIODO) * 2 * Math.PI * this.#lento) + 1) / 2;
+      const radioAnillo = R * (ANILLO_RADIO + ANILLO_RESPIRO * respira);
+      ctx.strokeStyle = rgba(colores[2], ANILLO_OPACIDAD * this.#anillo * (0.5 + 0.5 * respira));
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.min(radioAnillo, Math.min(ANCHO, ALTO) / 2 - 2), 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     // Onda de la caricia y del saludo: un anillo de luz que se expande y se apaga.
     if (acariciada) this.#onda(cx, cy, R, Math.min(1, (t - this.#inicioDeCaricia) / DURACION_CARICIA));

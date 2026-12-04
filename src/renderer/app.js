@@ -63,6 +63,9 @@ async function montarModelo() {
 }
 
 let silenciado = false;
+// Si el micrófono está procesando voz ahora mismo, y si el permiso se concedió.
+let micAbierto = false;
+let microfonoListo = false;
 let enTurno = false;
 // El proceso principal avisa "fin" cuando ya mandó todos los audios, pero
 // pueden quedar frases sonando; el turno acaba cuando pasan las dos cosas.
@@ -111,7 +114,9 @@ function ponerEstado(estado) {
   estadoVisible = estado;
   personaje.ponerEstado(estado);
   // Mientras piensa o habla no escucha: sin esto se oiría a sí mismo por los parlantes.
-  entrada.atenta = estado === 'reposo' || estado === 'atenta' || estado === 'escuchando';
+  micAbierto = estado === 'reposo' || estado === 'atenta' || estado === 'escuchando';
+  entrada.atenta = micAbierto;
+  actualizarOido();
 }
 
 function ponerEmocion(emocion) {
@@ -167,7 +172,11 @@ const entrada = new EntradaDeVoz({
     // Sin conversación abierta no se sabe si le hablan a ella hasta transcribir,
     // así que deja de escuchar sin cambiar de cara.
     if (fraseParaElla) ponerEstado('pensando');
-    else entrada.atenta = false;
+    else {
+      micAbierto = false;
+      entrada.atenta = false;
+      actualizarOido();
+    }
     window.asistente.enviarTurno(pcm16, fraseParaElla);
   },
 });
@@ -209,6 +218,9 @@ window.asistente.alRecibir((evento) => {
       if (!evento.ajena && despiertaPorFrase) personaje.despertar();
       despiertaPorFrase = false;
       if (!evento.ajena && SALUDO.test(evento.texto)) personaje.saludar();
+      break;
+    case 'saludo':
+      personaje.saludar();
       break;
     case 'registro':
       ponerRegistro(true);
@@ -282,6 +294,73 @@ botonSilenciar.addEventListener('click', () => {
   botonSilenciar.textContent = silenciado ? 'En silencio' : 'Escuchando';
   botonSilenciar.setAttribute('aria-pressed', String(silenciado));
   if (!enTurno) descansar();
+  actualizarOido();
+  if (!silenciado && microfonoListo) window.asistente.escuchaLista();
+});
+
+// Indicador de que el micrófono está abierto, igual para la esfera y el modelo.
+// esperando y oyendo son en reposo con frase de activación: un punto tenue, y
+// barras tenues cuando capta voz aunque no sea para ella.
+const oido = document.getElementById('oido');
+const barrasDelOido = [...oido.querySelectorAll('.barra')];
+const etiquetaDelOido = oido.querySelector('.etiqueta');
+const PERFIL_DE_BARRAS = [0.5, 0.8, 1, 0.8, 0.5];
+const ETIQUETAS_DEL_OIDO = { escuchando: 'Te escucho', pensando: 'Pensando' };
+const GANANCIA_DE_BARRAS = 1.8;
+const ESCALA_MINIMA_DE_BARRA = 0.15;
+const ESCALA_FIJA_DE_BARRA = 0.6;
+const INTERVALO_DE_ESPERA = 66;
+const menosMovimiento = matchMedia('(prefers-reduced-motion: reduce)');
+let marcoDelOido = null;
+let ultimoDelOido = 0;
+
+function estadoDelOido() {
+  if (silenciado || !microfonoListo) return 'oculto';
+  if (estadoVisible === 'pensando') return 'pensando';
+  if (estadoVisible === 'atenta' || estadoVisible === 'escuchando') return 'escuchando';
+  if (estadoVisible !== 'reposo' || !micAbierto) return 'oculto';
+  if (conversando()) return 'escuchando';
+  return entrada.hayVoz ? 'oyendo' : 'esperando';
+}
+
+function actualizarOido() {
+  const nuevo = estadoDelOido();
+  if (nuevo !== oido.dataset.estado) {
+    oido.dataset.estado = nuevo;
+    etiquetaDelOido.textContent = ETIQUETAS_DEL_OIDO[nuevo] ?? '';
+    const conBarras = nuevo === 'oyendo' || nuevo === 'escuchando';
+    const fija = conBarras && menosMovimiento.matches ? `scaleY(${ESCALA_FIJA_DE_BARRA})` : '';
+    // Fuera de oyendo y escuchando, el CSS manda sobre las barras.
+    for (const barra of barrasDelOido) barra.style.transform = fija;
+  }
+  planearOido();
+}
+
+function planearOido() {
+  const estado = oido.dataset.estado;
+  const animado = estado === 'esperando' || estado === 'oyendo' || (estado === 'escuchando' && !menosMovimiento.matches);
+  if (marcoDelOido === null && animado && !document.hidden) marcoDelOido = requestAnimationFrame(cuadroDelOido);
+}
+
+function cuadroDelOido(t) {
+  marcoDelOido = null;
+  if (oido.dataset.estado === 'esperando' && t - ultimoDelOido < INTERVALO_DE_ESPERA) return planearOido();
+  ultimoDelOido = t;
+  actualizarOido();
+  const estado = oido.dataset.estado;
+  if ((estado === 'escuchando' || estado === 'oyendo') && !menosMovimiento.matches) {
+    const nivel = entrada.nivel;
+    barrasDelOido.forEach((barra, i) => {
+      const altura = nivel * PERFIL_DE_BARRAS[i] * (0.85 + 0.15 * Math.sin(t / 120 + i * 1.7)) * GANANCIA_DE_BARRAS;
+      barra.style.transform = `scaleY(${Math.max(ESCALA_MINIMA_DE_BARRA, Math.min(1, altura)).toFixed(3)})`;
+    });
+  }
+}
+
+document.addEventListener('visibilitychange', planearOido);
+menosMovimiento.addEventListener('change', () => {
+  oido.dataset.estado = 'oculto';
+  actualizarOido();
 });
 
 // La ventana no tiene barra de título: se arrastra desde el personaje. Un
@@ -355,6 +434,10 @@ montarModelo()
     }
   });
 
-entrada.abrir().then(descansar, (error) => {
+entrada.abrir().then(() => {
+  microfonoListo = true;
+  descansar();
+  if (!silenciado) window.asistente.escuchaLista();
+}, (error) => {
   mostrar(`No pude abrir el micrófono: ${error.message}. Revisa el permiso en Ajustes del Sistema > Privacidad y seguridad > Micrófono.`, true);
 });

@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('asistente', {
   enviarFoto: (nombre, bytes) => ipcRenderer.send('foto', nombre, bytes),
   moverVentana: (dx, dy) => ipcRenderer.send('mover', dx, dy),
   cargarModelo: () => ipcRenderer.invoke('modelo'),
+  escuchaLista: () => ipcRenderer.send('escucha-lista'),
   callar: () => ipcRenderer.send('callar'),
   registrarVoz: () => ipcRenderer.send('registrar-voz'),
   cancelarRegistro: () => ipcRenderer.send('cancelar-registro'),

@@ -95,4 +95,4 @@ async function abrirCorreo(url, { plataforma = process.platform, ejecutar = corr
   await cargarElectron().shell.openExternal(url);
 }
 
-module.exports = { esEjecutable, disponible, motivoNoDisponible, rutaDeWindows, abrir, abrirComoTexto, abrirEnNavegador, abrirCorreo };
+module.exports = { NO_DISPONIBLE_EN_WINDOWS, esEjecutable, disponible, motivoNoDisponible, rutaDeWindows, abrir, abrirComoTexto, abrirEnNavegador, abrirCorreo };

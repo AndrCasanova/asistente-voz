@@ -74,6 +74,118 @@ button[aria-pressed="true"] {
   display: none;
 }
 
+/* Indicador de que el micrófono está abierto, para la esfera y el modelo 3D. */
+#oido {
+  --brillo-oido: 143, 214, 255;
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border: 1px solid rgba(var(--brillo-oido), 0.0);
+  border-radius: 11px;
+  background: rgba(14, 18, 30, 0);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(-50%) scale(0.9);
+  transition: opacity 200ms ease, transform 200ms ease, background-color 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+}
+
+#oido .barra {
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: rgb(var(--brillo-oido));
+  transform: scaleY(0.2);
+  transform-origin: center;
+}
+
+#oido .etiqueta {
+  font-size: 11px;
+  line-height: 1;
+  color: #e8f4ff;
+  white-space: nowrap;
+}
+
+#oido .etiqueta:empty {
+  display: none;
+}
+
+#oido .etiqueta:not(:empty) {
+  margin-left: 6px;
+}
+
+/* Micrófono abierto en reposo: solo un punto tenue. */
+#oido[data-estado="esperando"] {
+  opacity: 0.55;
+  transform: translateX(-50%);
+  padding: 0;
+  gap: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(var(--brillo-oido), 0.7);
+}
+
+#oido[data-estado="esperando"] .barra {
+  display: none;
+}
+
+/* Capta voz mientras espera la frase de activación: barras tenues sin cápsula. */
+#oido[data-estado="oyendo"] {
+  opacity: 0.85;
+  transform: translateX(-50%);
+  /* Sin fondo, las barras claras desaparecen sobre un escritorio claro. */
+  background: rgba(14, 18, 30, 0.45);
+}
+
+#oido[data-estado="escuchando"] {
+  opacity: 1;
+  transform: translateX(-50%);
+  background: rgba(14, 18, 30, 0.78);
+  border-color: rgba(var(--brillo-oido), 0.55);
+  box-shadow: 0 0 10px rgba(var(--brillo-oido), 0.35);
+}
+
+#oido[data-estado="pensando"] {
+  opacity: 1;
+  transform: translateX(-50%);
+  background: rgba(14, 18, 30, 0.78);
+  border-color: rgba(var(--brillo-oido), 0.3);
+}
+
+#oido[data-estado="pensando"] .barra {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  transform: none;
+  animation: latir 1s ease-in-out infinite;
+}
+
+#oido[data-estado="pensando"] .barra:nth-child(1) { animation-delay: 0s; }
+#oido[data-estado="pensando"] .barra:nth-child(2) { animation-delay: 0.15s; }
+#oido[data-estado="pensando"] .barra:nth-child(3) { animation-delay: 0.3s; }
+#oido[data-estado="pensando"] .barra:nth-child(n+4) { display: none; }
+
+@keyframes latir {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #oido {
+    transition: opacity 200ms ease;
+  }
+
+  #oido[data-estado="pensando"] .barra {
+    animation: none;
+  }
+}
+
 #globo {
   margin: 0;
   max-width: 270px;

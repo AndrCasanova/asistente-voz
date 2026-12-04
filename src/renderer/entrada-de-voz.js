@@ -64,6 +64,11 @@ class EntradaDeVoz {
     return this.#atenta ? this.#nivel : 0;
   }
 
+  // Si ya empezó una frase; sirve para saber que oye voz aunque nadie le hable a ella.
+  get hayVoz() {
+    return this.#atenta && this.#hablando;
+  }
+
   async abrir() {
     const microfono = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },

@@ -35,6 +35,15 @@ const { pareceOrden, esAfirmacion, interpretar } = require('./ordenes');
 const { ejecutarOrden } = require('./acciones');
 const { borrarTemporales } = require('./temporal');
 const { leerMemoria } = require('./memoria');
+const {
+  armarInstrucciones,
+  armarPresentacion,
+  tipoDePedidoDeIdentidad,
+  frasePorElNombre,
+  aceptaPresentacion,
+  leerEstado,
+  guardarEstado,
+} = require('./identidad');
 const { configurarLugares, fijarCarpetasDelSistema } = require('./archivos');
 const { generarImagen, dibujanteDisponible } = require('./imagen');
 const {
@@ -137,33 +146,22 @@ const MENSAJES_RECORDADOS_AL_LEER = 4;
 // enteras cuando no las tiene en caché, a unas 150 por segundo en este equipo.
 function instrucciones() {
   const ahora = new Date().toLocaleString('es-CO', { dateStyle: 'full', timeStyle: 'short' });
-  const recuerdos = leerMemoria();
-  const partes = [
-    `Eres ${config.nombre}, un personaje que vive en el escritorio del usuario y le habla por voz. ` +
-      `Eres ${config.personalidad}.` +
-      (config.usuario ? ` El usuario se llama ${config.usuario}.` : ''),
-
-    'Lo que escribes se lee en voz alta: responde en español con una a tres frases cortas, sin listas, ' +
-      'símbolos ni emojis, y ve directo al punto. Si no sabes algo o no entendiste, dilo.',
-
-    'Otra parte del programa abre aplicaciones, maneja carpetas, lee archivos, crea documentos de Word, ' +
-      'imágenes y maquetas 3D, busca en internet, cambia el volumen y guarda recuerdos. Tú no: si te piden algo así, pide ' +
-      'que lo repitan con otras palabras y nunca digas que lo hiciste. No ves la pantalla.',
-
-    'Empieza siempre con tu emoción entre corchetes: [alegre], [triste], [sorprendida], [enojada] o ' +
-      '[neutral]. Ejemplo: [alegre] ¡Hola! ¿En qué andas?',
-
-    // Lo que cambia va al final. El modelo reutiliza lo ya calculado del
-    // comienzo del texto mientras sea idéntico al del turno anterior.
-    recuerdos.length ? `El usuario te pidió recordar:\n${recuerdos.map((recuerdo) => `- ${recuerdo}`).join('\n')}` : '',
-    `Ahora es ${ahora}.`,
-  ];
-  return { role: 'system', content: partes.filter(Boolean).join('\n\n') };
+  const content = armarInstrucciones({
+    nombre: config.nombre,
+    usuario: config.usuario,
+    personalidad: config.personalidad,
+    plataforma: process.platform,
+    recuerdos: leerMemoria(),
+    ahora,
+  });
+  return { role: 'system', content };
 }
 
 let ventana;
 let ocupado = false;
 let porConfirmar = null;
+// Después de decir su nombre, Nube ofrece contar qué sabe hacer; un sí dentro de este plazo lo pide.
+let ofertaDePresentacion = 0;
 let visor = null;
 let ajustes = null;
 // La última maqueta hecha en esta sesión, para poder ajustarla.
@@ -654,6 +652,16 @@ async function atenderPedido(pedido, origen) {
     return anunciar(pedido, 'Vale, lo dejo como está.', 'neutral');
   }
 
+  const oferta = ofertaDePresentacion;
+  ofertaDePresentacion = 0;
+  if (Date.now() < oferta && aceptaPresentacion(pedido, esAfirmacion)) return presentarse(pedido);
+  const identidad = tipoDePedidoDeIdentidad(pedido);
+  if (identidad === 'nombre') {
+    ofertaDePresentacion = Date.now() + VIGENCIA_DE_CONFIRMACION;
+    return anunciar(pedido, frasePorElNombre(config.nombre), 'alegre');
+  }
+  if (identidad === 'presentacion') return presentarse(pedido);
+
   const orden = pareceOrden(pedido) ? await interpretar(pedido, config.llm, corte.signal) : null;
   marcar('intérprete');
   if (orden) {
@@ -663,6 +671,46 @@ async function atenderPedido(pedido, origen) {
     return prepararConversacion();
   }
   return responder(pedido);
+}
+
+function textoDePresentacion() {
+  return armarPresentacion({
+    nombre: config.nombre,
+    usuario: config.usuario,
+    plataforma: process.platform,
+    frase: config.activacion?.frase,
+    hayHuella: Boolean(huella),
+    personalizada: config.presentacion,
+  });
+}
+
+function presentarse(pedido) {
+  avisar({ tipo: 'saludo' });
+  return anunciar(pedido, textoDePresentacion(), 'alegre');
+}
+
+// La primera vez que se abre, Nube se presenta sola. Espera a que los modelos
+// y la ventana estén listos y a que el micrófono esté abierto y sin silenciar;
+// si no, no se marca como hecha y se intenta cuando eso cambie.
+const RUTA_DE_ESTADO = () => path.join(app.getPath('userData'), 'estado.json');
+let ventanaCargada = false;
+let escuchaLista = false;
+
+async function presentarseSiToca() {
+  if (!ventanaCargada || !escuchaLista || ocupado || config.presentarseAlInicio === false) return;
+  if (leerEstado(RUTA_DE_ESTADO()).presentada) return;
+  ocupado = true;
+  corte = new AbortController();
+  try {
+    await presentarse('Preséntate.');
+    guardarEstado(RUTA_DE_ESTADO(), { presentada: false
+     });
+  } catch (error) {
+    avisar({ tipo: 'error', texto: error.message });
+  } finally {
+    avisar({ tipo: 'fin' });
+    ocupado = false;
+  }
 }
 
 // Fuera de una conversación solo cuenta lo que nombre al personaje. Devuelve
@@ -878,6 +926,10 @@ function crearVentana() {
   ventana.webContents.once('did-finish-load', () => {
     avisar({ tipo: 'activacion', ...config.activacion });
     modelosListos.then(avisosDeArranque, (error) => avisar({ tipo: 'error', texto: error.message }));
+    modelosListos.then(() => {
+      ventanaCargada = true;
+      return presentarseSiToca();
+    }, () => {});
   });
 }
 
@@ -1009,6 +1061,11 @@ app.whenReady().then(async () => {
     if (!vieneDeAjustes(evento)) return null;
     descargaEnCurso?.abort();
     return true;
+  });
+  ipcMain.on('escucha-lista', (evento) => {
+    if (!vieneDeLaVentana(evento)) return;
+    escuchaLista = true;
+    presentarseSiToca();
   });
   ipcMain.on('callar', (evento) => {
     if (vieneDeLaVentana(evento)) corte.abort();

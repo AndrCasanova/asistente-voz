@@ -17,6 +17,16 @@ Un `config.json` copiado de un Mac a Windows (o al revés) puede traer nombres d
 - `segundosDeConversacion`: cuánto tiempo queda atenta después de cada respuesta para seguir sin nombrarla. Con `0` hay que nombrarla siempre.
 - `mostrarLoOido`: cuando oye algo y no reacciona, el globo muestra lo que entendió. Se apaga con `false`; conviene apagarlo cuando la activación ya funcione bien, porque muestra también conversaciones ajenas.
 
+## Presentación
+
+```
+"presentacion": "", "presentarseAlInicio": true
+```
+
+- Nube se presenta cuando se lo pides ("preséntate", "qué puedes hacer") y una vez sola la primera vez que se abre, cuando el micrófono ya está listo y no está en silencio. Si dices "cómo te llamas", responde su nombre y ofrece contarte lo que sabe hacer.
+- `presentacion`: texto propio que dice en lugar del predeterminado, que se arma con tu nombre, la frase de activación y lo que funciona en tu sistema. Con `""` se usa el predeterminado.
+- `presentarseAlInicio`: con `false` no se presenta sola al abrir (sigue haciéndolo cuando se lo pides). Para que lo haga otra vez, borra `estado.json` de la carpeta de datos de la app.
+
 ## Carpetas permitidas
 
 Nube solo lee, crea, mueve y borra en las carpetas de `carpetas`. Puedes agregar las tuyas con el nombre que dirás en voz alta.

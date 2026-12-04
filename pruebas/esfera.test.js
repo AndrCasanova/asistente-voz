@@ -35,6 +35,13 @@ test('objetivoDe distingue los estados', async () => {
   assert.ok(objetivoDe('pensando').giro > objetivoDe('reposo').giro);
 });
 
+test('escuchando se ve más activa que atenta y que en reposo', async () => {
+  const { objetivoDe } = await cargar();
+  assert.ok(objetivoDe('escuchando').brillo >= 1.05);
+  assert.ok(objetivoDe('atenta').brillo > objetivoDe('reposo').brillo);
+  assert.ok(objetivoDe('atenta').brillo < objetivoDe('escuchando').brillo);
+});
+
 test('la esfera ofrece la API del personaje y reemplaza al dibujo 2D', () => {
   const codigo = fs.readFileSync(path.join(RENDERER, 'esfera.js'), 'utf8');
   for (const metodo of ['ponerEstado', 'ponerEmocion', 'mirarHacia', 'acariciar', 'pausar', 'reanudar']) {

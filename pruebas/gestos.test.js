@@ -100,3 +100,36 @@ test('la boca se cierra fuera de hablar y las emociones no se suman a las sílab
   assert.match(fuente, /overrideMouth = 'blend'/);
   assert.match(fuente, /estado === 'hablando' \? Math\.min\(voz, 1\) \* APERTURA_MAXIMA : 0/);
 });
+
+async function dedosCruzados(hasta) {
+  const { crearBrazos } = await cargar();
+  const brazos = crearBrazos();
+  const serie = [];
+  for (let t = 0; t <= hasta + 1e-9; t += 0.05) {
+    const pose = brazos({ estado: 'reposo', enojo: true, t });
+    serie.push([pose.rightIndexIntermediate[2], pose.rightMiddleIntermediate[2], pose.rightRingIntermediate[2], pose.rightLittleIntermediate[2]]);
+  }
+  return serie;
+}
+
+test('con los brazos cruzados los dedos varían en el tiempo y de un dedo a otro', async () => {
+  const serie = await dedosCruzados(10);
+  const anular = serie.map((fila) => fila[2]);
+  assert.ok(Math.max(...anular) - Math.min(...anular) > 0.01, 'el anular no se mueve');
+  const quieto = serie.slice(60);
+  const [indice, medio, anularQuieto, menique] = [0, 1, 2, 3].map((i) => quieto.reduce((suma, fila) => suma + fila[i], 0) / quieto.length);
+  assert.ok(indice < medio && medio < anularQuieto && anularQuieto < menique, 'cada dedo con su curva');
+});
+
+test('con los brazos cruzados la mano de delante da golpecitos de impaciencia', async () => {
+  const serie = await dedosCruzados(10);
+  const indice = serie.map((fila) => fila[0]);
+  // La curva base es 0,35 y el ruido no pasa de 0,04.
+  assert.ok(Math.max(...indice) > 0.35 + 0.04 + 0.1, `máximo ${Math.max(...indice)}`);
+});
+
+test('los dedos cruzados son deterministas: mismas entradas, misma salida', async () => {
+  const a = await dedosCruzados(8);
+  const b = await dedosCruzados(8);
+  assert.deepEqual(a, b);
+});

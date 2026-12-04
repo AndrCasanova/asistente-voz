@@ -4,6 +4,7 @@
 const path = require('node:path');
 const { pareceOrden, interpretar } = require('../src/main/ordenes');
 const { conversar } = require('../src/main/llm');
+const { armarInstrucciones } = require('../src/main/identidad');
 
 const config = require('../src/main/configuracion').leerConfiguracion(path.join(__dirname, '..'));
 const llm = { ...config.llm, apiKey: process.env.ASISTENTE_API_KEY || '' };
@@ -54,7 +55,13 @@ const ORDENES = [
   ['¿cómo estás hoy?', null],
 ];
 
-const CHARLA = ['hola, ¿cómo estás?', '¿cuál es la capital de Colombia?', 'cuéntame un chiste corto'];
+const CHARLA = ['hola, ¿cómo estás?', '¿cuál es la capital de Colombia?', 'cuéntame un chiste corto', '¿cómo te llamas?', '¿quién te creó?'];
+const INSTRUCCIONES = armarInstrucciones({
+  nombre: config.nombre,
+  usuario: config.usuario,
+  personalidad: config.personalidad,
+  ahora: new Date().toLocaleString('es-CO', { dateStyle: 'full', timeStyle: 'short' }),
+});
 
 function acierta(orden, esperada) {
   if (!esperada) return orden === null;
@@ -87,20 +94,27 @@ async function main() {
 
   let conEtiqueta = 0;
   let hastaLaPrimeraPalabra = 0;
+  let fallosDeNombre = 0;
   for (const dicho of CHARLA) {
     const inicio = performance.now();
     let primera;
     let respuesta = '';
-    for await (const trozo of conversar([{ role: 'system', content: 'Responde en español en una frase. Empieza con una etiqueta: [alegre], [triste], [sorprendida], [enojada] o [neutral].' }, { role: 'user', content: dicho }], llm)) {
+    for await (const trozo of conversar([{ role: 'system', content: INSTRUCCIONES }, { role: 'user', content: dicho }], llm)) {
       primera ??= performance.now() - inicio;
       respuesta += trozo;
     }
     if (/^\s*\[(alegre|triste|sorprendida|enojada|neutral)\]/i.test(respuesta)) conEtiqueta++;
     hastaLaPrimeraPalabra += primera ?? 0;
+    if (dicho === '¿cómo te llamas?' && (/\beres\s+nube\b/i.test(respuesta) || !respuesta.includes(config.nombre))) {
+      fallosDeNombre++;
+      console.log('  falla: debía decir su nombre en primera persona');
+    }
     console.log(`  "${dicho}" -> ${respuesta.trim().slice(0, 90)}`);
   }
   console.log(`\nRespuestas con etiqueta de emoción: ${conEtiqueta} de ${CHARLA.length}`);
   console.log(`Tiempo medio hasta la primera palabra: ${Math.round(hastaLaPrimeraPalabra / CHARLA.length)} ms`);
+  console.log(`Fallos al decir su nombre: ${fallosDeNombre}`);
+  if (fallosDeNombre) process.exitCode = 1;
 }
 
 main().catch((error) => {

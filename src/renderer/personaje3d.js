@@ -42,7 +42,27 @@ const DURACION_DEL_FALLO = 2.5;
 const BAJADA_DE_CABEZA_AL_FALLAR = 0.1;
 // Unos 8 grados.
 const LADEO_DE_PREGUNTA = 0.14;
-const INCLINACION_AL_OIR = 0.12;
+// Escucha: se nota en el ladeo, la inclinación, el tronco, la mirada y la cara.
+// atenta (ventana de conversación abierta) es la mitad que escuchando.
+const TAU_DE_ESCUCHA = 0.25;
+const LADEO_AL_ESCUCHAR = 0.12;
+const LADEO_MAXIMO = 0.2;
+const INCLINACION_BASE_AL_ESCUCHAR = 0.08;
+const INCLINACION_AL_OIR = 0.15;
+const INCLINACION_DEL_TRONCO = [0.035, 0.02];
+const FACTOR_DE_PARPADEO_AL_ESCUCHAR = 0.6;
+// "Te sigo": un micro-asentimiento cuando la voz baja tras haber hablado.
+const ANGULO_DE_TE_SIGO = 0.05;
+const DURACION_DE_TE_SIGO = 0.35;
+const PAUSA_ENTRE_TE_SIGO = 1.5;
+const NIVEL_DE_VOZ_ALTO = 0.3;
+const NIVEL_DE_VOZ_BAJO = 0.12;
+// El modelo tiene 'relaxed', pero entrecierra los ojos y parece sueño; happy a
+// este peso da una mirada amable sin abrir la boca.
+const EXPRESION_AL_ESCUCHAR = 'happy';
+const PESO_DE_EXPRESION_AL_ESCUCHAR = 0.12;
+// Con prefers-reduced-motion las amplitudes de la escucha bajan a la mitad.
+const FACTOR_DE_MENOS_MOVIMIENTO = 0.5;
 
 // Al abrir la app entra caminando desde el borde derecho del cuadro.
 const DURACION_DE_ENTRADA = 1.6;
@@ -61,9 +81,15 @@ const RESORTES = {
 // Con pasos más largos el resorte se vuelve inestable.
 const PASO_DEL_RESORTE = 1 / 60;
 
+// Cada dedo, del índice al meñique, tiene el resorte un poco más lento para que
+// no se muevan sincronizados.
+const FRECUENCIA_POR_DEDO = { Index: 1, Middle: 0.97, Ring: 0.94, Little: 0.9 };
+
 function resorteDe(nombre) {
   const parte = Object.keys(RESORTES).find((clave) => nombre.endsWith(clave)) ?? 'dedos';
-  return RESORTES[parte];
+  const [frecuencia, amortiguacion] = RESORTES[parte];
+  const dedo = Object.keys(FRECUENCIA_POR_DEDO).find((clave) => nombre.includes(clave));
+  return [frecuencia * (dedo ? FRECUENCIA_POR_DEDO[dedo] : 1), amortiguacion];
 }
 
 // Con la alegría da dos saltitos y festeja con las manos. Más alto, las
@@ -107,6 +133,11 @@ export class Personaje3D {
   #inicioDeFallo = -Infinity;
   #pregunta = false;
   #oido = 0;
+  #atencion = 0;
+  #escuchando = 0;
+  #conVoz = false;
+  #inicioDeTeSigo = -Infinity;
+  #amplitud = 1;
   #inicioDeEntrada = null;
   #giroBase;
   #sentido;
@@ -141,6 +172,7 @@ export class Personaje3D {
       if (expresion) expresion.overrideMouth = 'blend';
     }
 
+    if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) this.#amplitud = FACTOR_DE_MENOS_MOVIMIENTO;
     this.#giroBase = vrm.scene.rotation.y;
     this.#sentido = vrm.meta?.metaVersion === '0' ? -1 : 1;
     const inicial = poseDeBrazos({ estado: 'reposo', t: 0 });
@@ -292,8 +324,8 @@ export class Personaje3D {
     return peso;
   }
 
-  #parpadea() {
-    if (this.#tiempo > this.#proximoParpadeo + 0.14) this.#proximoParpadeo = this.#tiempo + 2.5 + Math.random() * 3;
+  #parpadea(factor = 1) {
+    if (this.#tiempo > this.#proximoParpadeo + 0.14) this.#proximoParpadeo = this.#tiempo + (2.5 + Math.random() * 3) / factor;
     return this.#tiempo >= this.#proximoParpadeo;
   }
 
@@ -318,10 +350,16 @@ export class Personaje3D {
     const enSilencio = estado === 'silenciado';
     const acariciada = t < this.#finDeCaricia && !enSilencio;
 
+    const k = this.#amplitud;
+    this.#atencion = acercar(this.#atencion, estado === 'escuchando' ? 1 : estado === 'atenta' ? 0.5 : 0, paso, TAU_DE_ESCUCHA);
+    this.#escuchando = acercar(this.#escuchando, estado === 'escuchando' ? 1 : 0, paso, TAU_DE_ESCUCHA);
+
     const despertando = t - this.#inicioDeDespertar < DURACION_DE_LA_MIRADA_AL_FRENTE;
     const destino = despertando && !enSilencio
       ? { x: 0, y: 0 }
-      : estado === 'pensando' ? { x: 0.6, y: -0.8 } : enSilencio ? { x: 0, y: 0.5 } : this.#cursor;
+      : estado === 'pensando' ? { x: 0.6, y: -0.8 }
+        // Al escucharte te mira a ti, con un temblor mínimo para que no sea fija.
+        : estado === 'escuchando' ? { x: Math.sin(t * 0.7) * 0.05 * k, y: Math.sin(t * 0.5 + 1) * 0.04 * k } : enSilencio ? { x: 0, y: 0.5 } : this.#cursor;
     this.#vista.x = acercar(this.#vista.x, destino.x, paso, TAU_DE_MIRADA);
     this.#vista.y = acercar(this.#vista.y, destino.y, paso, TAU_DE_MIRADA);
     const { x: vx, y: vy } = this.#vista;
@@ -343,12 +381,23 @@ export class Personaje3D {
       enojo: this.#emocion === 'enojada',
     }), paso);
 
-    const ladeoBuscado = (acariciada ? Math.sin(t * 9) * 0.08 : estado === 'pensando' ? 0.12 : Math.sin(t * 0.6) * 0.02)
-      + (this.#pregunta ? LADEO_DE_PREGUNTA : 0);
+    const ladeoBase = acariciada ? Math.sin(t * 9) * 0.08 : estado === 'pensando' ? 0.12 : Math.sin(t * 0.6) * 0.02;
+    const ladeoBuscado = ladeoBase
+      + Math.min(this.#atencion * LADEO_AL_ESCUCHAR * k + (this.#pregunta ? LADEO_DE_PREGUNTA : 0), LADEO_MAXIMO);
     this.#ladeo = acercar(this.#ladeo, ladeoBuscado, paso, TAU_DE_LADEO);
     const nivelOido = estado === 'escuchando' ? Math.max(0, Math.min(1, this.nivelDeEscucha())) : 0;
     this.#oido = acercar(this.#oido, nivelOido, paso, TAU_DE_OIDO);
-    const inclinada = estado === 'escuchando' || estado === 'atenta' ? 0.05 : 0;
+    const inclinada = this.#atencion * INCLINACION_BASE_AL_ESCUCHAR * k;
+    if (estado !== 'escuchando') {
+      this.#conVoz = false;
+    } else if (this.#oido > NIVEL_DE_VOZ_ALTO) {
+      this.#conVoz = true;
+    } else if (this.#conVoz && this.#oido < NIVEL_DE_VOZ_BAJO) {
+      this.#conVoz = false;
+      if (t - this.#inicioDeTeSigo >= PAUSA_ENTRE_TE_SIGO) this.#inicioDeTeSigo = t;
+    }
+    const avanceDeTeSigo = (t - this.#inicioDeTeSigo) / DURACION_DE_TE_SIGO;
+    const teSigo = avanceDeTeSigo >= 0 && avanceDeTeSigo < 1 ? Math.sin(avanceDeTeSigo * Math.PI) * ANGULO_DE_TE_SIGO * k : 0;
     const avanceDelAsentimiento = (t - this.#inicioDeDespertar) / DURACION_DEL_ASENTIMIENTO;
     const asentimiento = avanceDelAsentimiento >= 0 && avanceDelAsentimiento < 1
       ? Math.sin(avanceDelAsentimiento * Math.PI) * ANGULO_DEL_ASENTIMIENTO
@@ -357,24 +406,27 @@ export class Personaje3D {
     const bajada = avanceDelFallo >= 0 && avanceDelFallo < 1
       ? pasoSuave(avanceDelFallo / 0.2) * (1 - pasoSuave((avanceDelFallo - 0.7) / 0.3)) * BAJADA_DE_CABEZA_AL_FALLAR
       : 0;
-    this.#girar('head', vy * 0.22 + inclinada + this.#oido * INCLINACION_AL_OIR + asentimiento + bajada, vx * 0.3, this.#ladeo);
+    this.#girar('head', vy * 0.22 + inclinada + this.#oido * INCLINACION_AL_OIR * k + teSigo + asentimiento + bajada, vx * 0.3, this.#ladeo);
     this.#girar('neck', vy * 0.1, vx * 0.15, 0);
-    this.#girar('spine', Math.sin(t * 1.6) * 0.012, vx * 0.05, 0);
+    this.#girar('spine', Math.sin(t * 1.6) * 0.012 + this.#escuchando * INCLINACION_DEL_TRONCO[0] * k, vx * 0.05, 0);
+    this.#girar('chest', this.#escuchando * INCLINACION_DEL_TRONCO[1] * k, 0, 0);
 
     const expresiones = this.#vrm.expressionManager;
     if (expresiones) {
       const buscada = acariciada ? 'happy' : EXPRESION_DE[this.#emocion];
       const peso = acariciada ? 1 : this.#pesoDeEmocion(t);
+      const pesoDeAtencion = this.#atencion * PESO_DE_EXPRESION_AL_ESCUCHAR * k;
       let masFuerte = 0;
       for (const nombre of EMOCIONES) {
-        this.#pesos[nombre] = acercar(this.#pesos[nombre], nombre === buscada ? peso : 0, paso, TAU_DE_EMOCION);
+        const objetivo = Math.max(nombre === buscada ? peso : 0, nombre === EXPRESION_AL_ESCUCHAR ? pesoDeAtencion : 0);
+        this.#pesos[nombre] = acercar(this.#pesos[nombre], objetivo, paso, TAU_DE_EMOCION);
         expresiones.setValue(nombre, this.#pesos[nombre]);
         masFuerte = Math.max(masFuerte, this.#pesos[nombre]);
       }
 
       // Varias expresiones ya cierran los ojos; parpadear encima los deforma.
       const despiertaParpadeando = t - this.#inicioDeDespertar < DURACION_DEL_PARPADEO_AL_DESPERTAR;
-      const cerrados = enSilencio || (masFuerte < 0.5 && (this.#parpadea() || despiertaParpadeando));
+      const cerrados = enSilencio || (masFuerte < 0.5 && (this.#parpadea(estado === 'escuchando' ? FACTOR_DE_PARPADEO_AL_ESCUCHAR : 1) || despiertaParpadeando));
       expresiones.setValue('blink', cerrados ? 1 : 0);
 
       // Suavizado para que la boca no tiemble con cada muestra de audio. Fuera

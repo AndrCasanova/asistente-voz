@@ -193,4 +193,4 @@ async function interpretar(dicho, llm, corte) {
   return leerOrden(await pedirJSON(mensajes, esquema(), llm, corte, 150));
 }
 
-module.exports = { pareceOrden, esAfirmacion, leerOrden, interpretar };
+module.exports = { sinTildes, pareceOrden, esAfirmacion, leerOrden, interpretar };

@@ -32,6 +32,9 @@ const SEPARACION = [1, 0.3, -0.3, -1];
 const PULGAR = [['Metacarpal', [0.3, -0.4, 0.3]], ['Proximal', [0.35, 0, 0.35]], ['Distal', [0.4, 0, 0.4]]];
 // Segundos de atraso del brazo, el antebrazo, la mano y los dedos.
 const RETRASOS = [0, 0.05, 0.1, 0.16];
+// Cada dedo, del índice al meñique, llega un poco después que el anterior: la
+// mano se cierra como una ola y no como un bloque. El pulgar va con el índice.
+const ESCALON_DE_DEDOS = 0.015;
 
 export const HUESOS = ['right', 'left'].flatMap((lado) => [
   `${lado}Shoulder`,
@@ -216,12 +219,60 @@ function mentonEnLaMano(t) {
   };
 }
 
-// El derecho queda delante: cruza un poco más alto y más cerrado.
+// Curvatura de cada dedo de la mano que queda delante al cruzar los brazos,
+// del índice al meñique: rodean el brazo con curvas distintas.
+const DEDOS_CRUZADOS_DELANTE = [0.62, 0.78, 0.92, 1.05];
+// La que queda escondida bajo el brazo está más cerrada.
+const DEDOS_CRUZADOS_ATRAS = [0.55, 0.6, 0.65, 0.7];
+const PULGAR_CRUZADO_DELANTE = 0.35;
+const PULGAR_CRUZADO_ATRAS = 0.4;
+const SEPARACION_CRUZADA = 0.04;
+const VARIACION_DE_DEDO = 0.04;
+// Giro de la muñeca para que la palma descanse sobre el brazo.
+const MUNECA_CRUZADA = [0.2, 0, 0.18];
+// Sin llevar los brazos adelante, el cruce queda bajo el borde de la ventana.
+const ADELANTE_CRUZADO = -0.35;
+// Los golpecitos de impaciencia: cada ventana de 4,5 s hay uno, con inicio
+// entre 0 y 1,5 s dentro de ella, así que pasan de 3 a 6 s entre uno y otro.
+const VENTANA_DE_GOLPECITOS = 4.5;
+const DURACION_DE_GOLPECITO = 0.25;
+const CURVA_DE_GOLPECITO = 0.25;
+
+// Entre 0 y 1: el índice y el medio golpean uno o dos golpecitos de 0,25 s.
+// Depende solo de t, sin azar de verdad, para que los mismos tiempos den lo mismo.
+function golpecitos(t) {
+  const ventana = Math.floor(t / VENTANA_DE_GOLPECITOS);
+  const inicio = ventana * VENTANA_DE_GOLPECITOS + azar(ventana + 7) * 1.5;
+  const cuantos = azar(ventana + 11) > 0.5 ? 2 : 1;
+  const x = t - inicio;
+  if (x < 0 || x >= cuantos * DURACION_DE_GOLPECITO) return 0;
+  return Math.sin(((x % DURACION_DE_GOLPECITO) / DURACION_DE_GOLPECITO) * Math.PI) ** 2;
+}
+
+// El derecho queda delante: cruza un poco más alto, con los dedos rodeando el
+// brazo y la mano sobre él. La de atrás queda escondida y más cerrada.
 function cruzados(t, delante) {
   const respiro = ruido(t * 0.8, delante ? 1 : 2) * 0.02;
-  return delante
-    ? { brazo: [0, 1.3, 1.0 + respiro], antebrazo: [0, 2.0, 0], mano: [0, 0, 0], dedos: 0.45 }
-    : { brazo: [0, 1.2, 1.1 + respiro], antebrazo: [0, 1.9, 0], mano: [0, 0, 0], dedos: 0.45 };
+  const lado = delante ? 0 : 20;
+  const variacion = (i, amplitud) => ruido(t * 0.35, lado + 10 + i * 3.1) * amplitud;
+  if (!delante) {
+    return {
+      brazo: [ADELANTE_CRUZADO, 1.2, 1.25 + respiro],
+      antebrazo: [0, 1.9, 0],
+      mano: [variacion(5, 0.03), 0, variacion(6, 0.03)],
+      dedos: DEDOS_CRUZADOS_ATRAS.map((curva, i) => curva + variacion(i, 0.02)),
+      pulgar: PULGAR_CRUZADO_ATRAS + variacion(4, 0.02),
+    };
+  }
+  const golpe = golpecitos(t) * CURVA_DE_GOLPECITO;
+  return {
+    brazo: [ADELANTE_CRUZADO, 1.3, 1.15 + respiro],
+    antebrazo: [0, 2.0, 0],
+    mano: MUNECA_CRUZADA.map((giro, eje) => giro + variacion(5 + eje, 0.03)),
+    dedos: DEDOS_CRUZADOS_DELANTE.map((curva, i) => curva + variacion(i, VARIACION_DE_DEDO) + (i < 2 ? golpe : 0)),
+    pulgar: PULGAR_CRUZADO_DELANTE + variacion(4, 0.03),
+    abiertos: SEPARACION_CRUZADA,
+  };
 }
 
 // Al principio las manos saltan, los hombros suben y los dedos se abren;
@@ -311,20 +362,22 @@ export function crearBrazos() {
       cambios = [...cambios.slice(-3), { gesto, desde: t }];
     }
 
-    const [brazos, antebrazos, manos, dedos] = RETRASOS.map((retraso) => {
+    const evaluar = (retraso) => {
       const antes = t - retraso;
       const cambio = cambios.findLast(({ desde }) => desde <= antes) ?? cambios[0];
       return GESTOS[cambio.gesto](antes, Math.max(0, antes - cambio.desde), voz).map(completar);
-    });
+    };
+    const [brazos, antebrazos, manos, dedosBase] = RETRASOS.map(evaluar);
+    const porDedo = DEDOS.map((_, i) => (i === 0 ? dedosBase : evaluar(RETRASOS[3] + i * ESCALON_DE_DEDOS)));
     const respiro = [0, 0, 0.04 * respiracion(t)];
     const lado = (i) => ({
       hombro: restar(brazos[i].hombro, respiro),
       brazo: brazos[i].brazo,
       antebrazo: antebrazos[i].antebrazo,
       mano: manos[i].mano,
-      dedos: dedos[i].dedos,
-      pulgar: dedos[i].pulgar,
-      abiertos: dedos[i].abiertos,
+      dedos: porDedo.map((pose, dedo) => pose[i].dedos[dedo]),
+      pulgar: dedosBase[i].pulgar,
+      abiertos: dedosBase[i].abiertos,
     });
     return { ...huesosDe('right', lado(0), false), ...huesosDe('left', lado(1), true) };
   };
