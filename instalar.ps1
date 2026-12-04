@@ -182,7 +182,8 @@ try {
   Invoke-WebRequest -Uri 'http://127.0.0.1:11434' -UseBasicParsing | Out-Null
 } catch {
   Write-Host 'Arrancando Ollama...'
-  Start-Process -FilePath 'ollama' -ArgumentList 'serve' -WindowStyle Hidden
+  # Minimizada y no oculta: los antivirus desconfían de los procesos sin ventana.
+  Start-Process -FilePath 'ollama' -ArgumentList 'serve' -WindowStyle Minimized
   Start-Sleep -Seconds 5
 }
 

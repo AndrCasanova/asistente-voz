@@ -323,6 +323,21 @@ test('instalar.cmd y iniciar.cmd tienen finales CRLF y llaman a lo que deben', (
   assert.match(iniciar, /call npm start/);
 });
 
+test('instalar.cmd explica cuando falta instalar.ps1 o se abrió dentro del ZIP', () => {
+  const instalar = fs.readFileSync(path.join(__dirname, '..', 'instalar.cmd'), 'utf8');
+  // Debe comprobarlo antes de llamar a PowerShell y otra vez si falla.
+  const llamada = instalar.indexOf('powershell -NoProfile');
+  assert.ok(instalar.indexOf('if not exist "%~dp0instalar.ps1"') < llamada);
+  assert.ok(instalar.lastIndexOf('if not exist "%~dp0instalar.ps1"') > llamada);
+  assert.match(instalar, /\\AppData\\Local\\Temp\\/);
+  assert.match(instalar, /Historial de proteccion/);
+});
+
+test('instalar.ps1 no abre procesos ocultos', () => {
+  const instalar = fs.readFileSync(path.join(__dirname, '..', 'instalar.ps1'), 'utf8');
+  assert.doesNotMatch(instalar, /-WindowStyle\s+Hidden/i);
+});
+
 test('los .command de Mac tienen permiso de ejecución y finales LF', { skip: process.platform === 'win32' }, () => {
   const raiz = path.join(__dirname, '..');
   for (const nombre of ['instalar.command', 'iniciar.command']) {

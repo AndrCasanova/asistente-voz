@@ -24,6 +24,7 @@ El espacio sale de sumar lo que baja el instalador: el modelo de voz (unos 470 M
 ### Si algo falla
 
 - Windows avisa al abrir `instalar.cmd` porque viene de internet. Pulsa Más información > Ejecutar de todas formas. También sirve clic derecho > Propiedades > Desbloquear.
+- Si dice que `instalar.ps1` «no se reconoce» o que no lo encuentra, casi siempre es el antivirus: lo bloqueó al abrirlo. Abre Seguridad de Windows > Protección antivirus y contra amenazas > Historial de protección, busca `instalar.ps1` y elige Restaurar o Permitir. Luego vuelve a hacer doble clic en `instalar.cmd`. Si abriste el ZIP sin descomprimirlo, primero haz clic derecho > Extraer todo.
 - Si prefieres hacerlo a mano, abre PowerShell (no cmd), entra a la carpeta y ejecuta el instalador. Al copiar los comandos, no pegues el `PS C:\...>` del inicio de la línea.
 
   ```
