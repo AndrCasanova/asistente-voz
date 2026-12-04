@@ -10,7 +10,7 @@ Todo lo que Nube entiende y cómo lo hace. Lo que depende del sistema lo dice ca
 2. `stt.js` la transcribe con whisper.cpp, en tu equipo.
 3. `llm.js` pide la respuesta al modelo y la recibe palabra por palabra.
 4. `tts.js` convierte cada frase en audio con la voz del sistema (`say` en Mac, System.Speech en Windows) apenas está completa.
-5. `salida-de-audio.js` reproduce las frases en orden y `personaje2d.js` abre la boca según el volumen.
+5. `salida-de-audio.js` reproduce las frases en orden y `esfera.js` (o el modelo 3D) reacciona al volumen.
 
 Mientras el personaje piensa o habla, no escucha. Un clic sobre el personaje lo interrumpe.
 
@@ -166,9 +166,9 @@ La huella es un dato biométrico: se queda en `voz.json`, cifrada con el almacé
 
 ## Modelo 3D
 
-Si `personaje.modelo` en `config.json` apunta a un archivo VRM (por ejemplo `personaje.vrm`, que tú pones en la carpeta del proyecto), la app lo muestra en lugar del dibujo. Las bibliotecas que necesita (`three` y `@pixiv/three-vrm`) las instala `npm install`; si faltan, el aviso de la app dice cómo agregarlas: `npm install three @pixiv/three-vrm`.
+Si `personaje.modelo` en `config.json` apunta a un archivo VRM (por ejemplo `personaje.vrm`, que tú pones en la carpeta del proyecto), la app lo muestra en lugar de la esfera. Las bibliotecas que necesita (`three` y `@pixiv/three-vrm`) las instala `npm install`; si faltan, el aviso de la app dice cómo agregarlas: `npm install three @pixiv/three-vrm`.
 
-`personaje3d.js` mueve el modelo: la cabeza y los ojos siguen el cursor, la boca se abre con la voz y las emociones usan las expresiones estándar del VRM (happy, sad, angry, surprised). Del dibujo 2D solo quedan el aro de "escuchando" y los puntos de "pensando". Sin el archivo o sin las bibliotecas, se ve el dibujo de siempre.
+`personaje3d.js` mueve el modelo: la cabeza y los ojos siguen el cursor, la boca se abre con la voz y las emociones usan las expresiones estándar del VRM (happy, sad, angry, surprised). Sin el archivo o sin las bibliotecas, se ve la esfera animada de siempre.
 
 El encuadre se ajusta con las constantes del comienzo de `personaje3d.js` (distancia de la cámara, altura y caída de los brazos).
 
@@ -181,7 +181,7 @@ El encuadre se ajusta con las constantes del comienzo de `personaje3d.js` (dista
 - Con el modelo 3D mueve las manos: delante del pecho mientras habla, en el mentón mientras piensa y arriba cuando se sorprende. Si se alegra, da dos saltitos y festeja con las manos, como mucho una vez cada 20 segundos. Si se enoja, cruza los brazos hasta que se le pasa. Al saludar, festejar y hablar muestra la palma al frente, y los dedos quedan un poco doblados. Cada articulación se mueve como un resorte y la mano llega un instante después que el brazo, para que no se vea mecánico. Las poses están en `src/renderer/gestos.js`, en radianes; se ajustaron para un modelo VRoid concreto y otro modelo puede necesitar otros números.
 - La boca la abren las sílabas solo mientras habla. Mientras dura una emoción, las sílabas abren menos, porque en los modelos de VRoid la alegría y la sorpresa ya abren la boca.
 
-`personaje2d.js` es lo único que sabe dibujar. El resto de la app le habla con `ponerEstado()`, `ponerEmocion()`, `mirarHacia()`, `acariciar()` y `nivelDeVoz`, así que un personaje 3D que ofrezca lo mismo lo puede reemplazar.
+`esfera.js` es lo único que sabe dibujar sin modelo. El resto de la app le habla con `ponerEstado()`, `ponerEmocion()`, `mirarHacia()`, `acariciar()` y `nivelDeVoz`, así que un personaje 3D que ofrezca lo mismo lo puede reemplazar.
 
 ## Instalar más modelos desde Ajustes
 

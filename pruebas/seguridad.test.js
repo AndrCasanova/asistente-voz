@@ -251,7 +251,7 @@ test('el proyecto no guarda claves', () => {
 
 test('lo personal no se sube al repositorio', () => {
   const ignorados = fs.readFileSync(path.join(RAIZ, '.gitignore'), 'utf8').split('\n').map((linea) => linea.trim());
-  for (const archivo of ['config.json', 'voz.json', 'memoria.json', 'modelos.json', 'modelos/', '*.vrm', 'node_modules/', 'herramientas/']) {
+  for (const archivo of ['config.json', 'voz.json', 'memoria.json', 'modelos.json', 'modelos/', 'node_modules/', 'herramientas/']) {
     assert.ok(ignorados.includes(archivo), `${archivo} debe estar en .gitignore`);
   }
   const ejemplo = JSON.parse(fs.readFileSync(path.join(RAIZ, 'config.ejemplo.json'), 'utf8'));

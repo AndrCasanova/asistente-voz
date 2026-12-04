@@ -12,10 +12,17 @@ const UMBRAL_DE_ARRASTRE = 4;
 
 const salida = new SalidaDeAudio();
 
-// El dibujo 2D siempre está; si hay un modelo VRM se suma encima y los dos
-// reciben lo mismo. `personaje.metodo(...)` se lo pasa a todos.
-const personajes = [new Personaje2D(document.getElementById('personaje'))];
-personajes[0].nivelDeVoz = () => salida.nivel();
+// La esfera se ve mientras no haya modelo VRM; cuando el modelo carga, la
+// esfera sale de la lista. `personaje.metodo(...)` se lo pasa a quien quede.
+const personajes = [];
+let esfera = null;
+import('./esfera.js').then(({ Esfera }) => {
+  esfera = new Esfera(document.getElementById('personaje'));
+  esfera.nivelDeVoz = () => salida.nivel();
+  esfera.ponerEstado(estadoVisible);
+  if (escena.classList.contains('con-modelo')) esfera.pausar();
+  else personajes.push(esfera);
+});
 const personaje = new Proxy({}, {
   get: (_, metodo) => (...datos) => personajes.forEach((uno) => uno[metodo](...datos)),
 });
@@ -33,6 +40,10 @@ async function montarModelo() {
   modelo.nivelDeVoz = () => salida.nivel();
   modelo.ponerEstado(estadoVisible);
   personajes.push(modelo);
+  if (esfera) {
+    personajes.splice(personajes.indexOf(esfera), 1);
+    esfera.pausar();
+  }
   lienzo.hidden = false;
   escena.classList.add('con-modelo');
   return modelo;
@@ -150,10 +161,10 @@ window.asistente.alRecibir((evento) => {
       mostrar(evento.texto);
       break;
     case 'pausar-dibujo':
-      modelo3d?.pausar();
+      (modelo3d ?? esfera)?.pausar();
       break;
     case 'reanudar-dibujo':
-      modelo3d?.reanudar();
+      (modelo3d ?? esfera)?.reanudar();
       break;
     case 'transcripcion':
       ponerEstado('pensando');

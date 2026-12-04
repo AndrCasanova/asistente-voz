@@ -70,8 +70,7 @@ button[aria-pressed="true"] {
   }
 }
 
-/* Con el modelo 3D, del dibujo solo quedan el aro y los puntos de estado. */
-#escena.con-modelo #cuerpo {
+#escena.con-modelo #personaje {
   display: none;
 }
 
