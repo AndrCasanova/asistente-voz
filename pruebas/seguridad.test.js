@@ -57,6 +57,25 @@ test('la única salida a la red es el modelo y la búsqueda que pide el usuario'
   assert.match(oido, /'--host', '127\.0\.0\.1'/, 'el servidor de whisper no se abre a la red');
 });
 
+test('solo abrirEnNavegador (https) y abrirCorreo (mailto) llegan a openExternal y a /usr/bin/open con un enlace', () => {
+  const conSalida = todas.filter(({ codigo }) => /openExternal/.test(codigo)).map(({ ruta }) => ruta);
+  assert.deepEqual(conSalida, ['src/main/sistema.js']);
+
+  const { codigo } = todas.find(({ ruta }) => ruta === 'src/main/sistema.js');
+  const funciones = [...codigo.matchAll(/^async function (\w+)\([^)]*\) \{\n([^]*?)\n\}\n/gm)];
+  const conExterno = funciones.filter(([, , cuerpo]) => /openExternal/.test(cuerpo));
+  assert.deepEqual(conExterno.map(([, nombre]) => nombre), ['abrirEnNavegador', 'abrirCorreo']);
+  assert.match(conExterno[0][2], /protocol !== 'https:'\) throw/);
+  assert.match(conExterno[1][2], /!url\.startsWith\('mailto:'\)\) throw/);
+  // Las revisiones van antes de cualquier apertura.
+  for (const [, , cuerpo] of conExterno) assert.ok(cuerpo.indexOf('throw') < cuerpo.indexOf('ejecutar('), 'se revisa antes de abrir');
+
+  // El resto de main/ no llama a open ni a openExternal por su cuenta.
+  for (const { ruta, codigo: otro } of todas.filter(({ ruta }) => ruta.startsWith('src/main/') && ruta !== 'src/main/sistema.js')) {
+    assert.doesNotMatch(otro, /shell\.openExternal/, ruta);
+  }
+});
+
 test('las páginas no cargan nada de fuera', () => {
   for (const nombre of ['index.html', 'visor.html']) {
     const pagina = fs.readFileSync(path.join(RAIZ, 'src/renderer', nombre), 'utf8');
@@ -110,11 +129,15 @@ test('la página de ajustes tiene la misma política que las demás y ningún sc
   assert.deepEqual([...pagina.matchAll(/<script(?![^>]*\bsrc=)/g)], [], 'ningún script va escrito en la página');
 });
 
-test('la ventana de ajustes solo tiene sus dos canales y las mismas protecciones que el visor', () => {
+test('la ventana de ajustes solo tiene sus cuatro canales, un solo aviso de main y las mismas protecciones que el visor', () => {
   const principal = fs.readFileSync(path.join(RAIZ, 'src/main/main.js'), 'utf8');
   const preload = fs.readFileSync(path.join(RAIZ, 'src/main/preload-ajustes.js'), 'utf8');
-  assert.deepEqual([...preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((c) => c[1]), ['ajustes-leer', 'ajustes-guardar']);
-  assert.doesNotMatch(preload, /ipcRenderer\.(send|sendSync|postMessage|on)\b/);
+  assert.deepEqual([...preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((c) => c[1]), ['ajustes-leer', 'ajustes-guardar', 'ajustes-instalar', 'ajustes-cancelar']);
+  assert.doesNotMatch(preload, /ipcRenderer\.(send|sendSync|postMessage)\b/);
+  // El único aviso que recibe es el progreso, y la página no ve el evento de Electron.
+  assert.deepEqual([...preload.matchAll(/ipcRenderer\.on\('([^']+)'/g)].map((c) => c[1]), ['ajustes-progreso']);
+  assert.match(preload, /\(_evento, datos\) => funcion\(datos\)/);
+  assert.deepEqual([...principal.matchAll(/ajustes\.webContents\.send\('([^']+)'/g)].map((c) => c[1]), ['ajustes-progreso']);
   assert.deepEqual([...preload.matchAll(/exposeInMainWorld\('([^']+)'/g)].map((c) => c[1]), ['ajustes']);
 
   const inicio = principal.indexOf('function abrirAjustes');
@@ -128,6 +151,11 @@ test('la ventana de ajustes solo tiene sus dos canales y las mismas protecciones
   assert.match(principal, /return Boolean\(ajustes\) && evento\.sender === ajustes\.webContents/);
   // Sin permisos: el de micrófono sigue siendo solo de la ventana principal.
   assert.match(principal, /contenido === ventana\.webContents/);
+  // Desde Ajustes solo se descarga lo que está en el catálogo, y se comprueba antes de bajar nada.
+  const instalar = principal.slice(principal.indexOf('async function instalarModelo'), principal.indexOf('// Una sola ventana de ajustes'));
+  assert.ok(instalar.includes('esDelCatalogo(nombre)'));
+  assert.ok(instalar.indexOf('esDelCatalogo(nombre)') < instalar.indexOf('descargarModelo('), 'esDelCatalogo va antes de descargarModelo');
+  assert.match(instalar, /typeof nombre !== 'string'/);
   assert.match(principal, /ipcMain\.on\('abrir-ajustes', \(evento\) => \{\n    if \(vieneDeLaVentana\(evento\)\) abrirAjustes\(\);/);
 });
 

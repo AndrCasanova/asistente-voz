@@ -60,4 +60,15 @@ async function abrirEnNavegador(url, { plataforma = process.platform, ejecutar =
   await cargarElectron().shell.openExternal(url);
 }
 
-module.exports = { disponible, motivoNoDisponible, rutaDeWindows, abrir, abrirComoTexto, abrirEnNavegador };
+// Abre un borrador en la aplicación de correo del sistema. Solo mailto:, y
+// nunca envía nada: quien lo revisa y lo manda es el usuario.
+async function abrirCorreo(url, { plataforma = process.platform, ejecutar = correr, cargarElectron = electron } = {}) {
+  if (typeof url !== 'string' || !url.startsWith('mailto:')) throw new Error('Solo abro enlaces mailto.');
+  if (plataforma !== 'win32') {
+    await ejecutar(OPEN, [url]);
+    return;
+  }
+  await cargarElectron().shell.openExternal(url);
+}
+
+module.exports = { disponible, motivoNoDisponible, rutaDeWindows, abrir, abrirComoTexto, abrirEnNavegador, abrirCorreo };

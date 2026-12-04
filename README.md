@@ -4,14 +4,31 @@ Personaje de escritorio para macOS (y, en una primera fase, Windows 11) que escu
 
 ## Instalar y abrir
 
+**Windows 11.** Haz doble clic en `instalar.cmd`. Si faltan Node.js u Ollama, el instalador ofrece instalarlos con winget. Al terminar puede crear un acceso directo a Nube en el escritorio y abrirla. Después, abre Nube con doble clic en `iniciar.cmd` o en ese acceso directo.
+
+**Mac.** Haz doble clic en `instalar.command` y luego, cada vez que quieras abrir Nube, en `iniciar.command`. La primera vez macOS puede bloquearlos porque no vienen de la tienda: haz clic derecho sobre el archivo, elige Abrir y confirma en el aviso.
+
+`instalar.sh` necesita [Homebrew](https://brew.sh). Instala whisper.cpp y Ollama, descarga el modelo de voz (unos 470 MB), el que reconoce tu voz (unos 27 MB) y los modelos de Ollama que `scripts/recomendar.js` elige para tu equipo (conversación, programación y visión).
+
+La primera vez macOS pide permiso de micrófono. El permiso queda a nombre de la app desde la que se abre Nube (Terminal, iTerm o VS Code).
+
+**Alternativa con la terminal.**
+
 ```
 bash instalar.sh
 npm start
 ```
 
-`instalar.sh` necesita [Homebrew](https://brew.sh). Instala whisper.cpp y Ollama, descarga el modelo de voz (unos 470 MB), el que reconoce tu voz (unos 27 MB) y los modelos de Ollama que `scripts/recomendar.js` elige para tu equipo (conversación, programación y visión).
+En Windows, desde PowerShell (`-SinPreguntas` responde que sí a todo, salvo al acceso directo):
 
-La primera vez macOS pide permiso de micrófono. El permiso queda a nombre de la app desde la que ejecutes `npm start` (Terminal, iTerm o VS Code).
+```
+powershell -ExecutionPolicy Bypass -File .\instalar.ps1
+npm start
+```
+
+## Instalar más modelos desde Ajustes
+
+En Ajustes, debajo de cada tarea, aparece "Otros modelos que puedes instalar" con una etiqueta que dice si cabe en tu equipo. Pulsa Instalar y verás el avance; puedes cancelar. Al terminar, el modelo aparece en la lista para elegirlo. Solo se pueden bajar los modelos de esa lista. Los que no son los recomendados no están evaluados con las órdenes de Nube o las maquetas, y Nube nunca los elige sola. Los modelos de oído los descarga el instalador.
 
 ## Windows (fase 1)
 
@@ -19,14 +36,18 @@ Nube también abre en Windows 11 (x64). Esta primera fase cubre lo esencial; lo 
 
 **Requisitos.** [Node.js](https://nodejs.org) (`winget install OpenJS.NodeJS.LTS`) y [Ollama](https://ollama.com) (`winget install Ollama.Ollama`). Cierra y abre PowerShell después de instalarlos.
 
-**Instalar y abrir.** Desde la carpeta de Nube:
+**Instalar a mano.** Si prefieres PowerShell en lugar del doble clic:
 
-```
-powershell -ExecutionPolicy Bypass -File .\instalar.ps1
-npm start
-```
+1. Abre **PowerShell** (no cmd).
+2. Ve a la carpeta de Nube. Si la descargaste de GitHub como zip y la descomprimiste en Descargas, se llama `asistente-voz-main`: `cd "$env:USERPROFILE\Downloads\asistente-voz-main"`. Si tiene otro nombre o está en otro lugar, usa la ruta real.
+3. Ejecuta el instalador: `powershell -ExecutionPolicy Bypass -File .\instalar.ps1`
+4. Cuando termine, abre el asistente con `npm start` desde esa misma carpeta.
 
-`instalar.ps1` descarga whisper.cpp a `herramientas\whisper`, el modelo de voz (unos 470 MB, con su huella comprobada) y el que reconoce tu voz, baja con `ollama pull` los modelos que `scripts/recomendar.js` elige para tu equipo e instala los paquetes de npm. Si no hay `config.json`, crea uno sin nombres de modelos para que Nube elija sola.
+Al copiar comandos, no incluyas el `PS C:\...>` ni el `>` del inicio de la línea.
+
+`instalar.ps1` descarga whisper.cpp a `herramientas\whisper` (busca el zip de Windows en los releases del repositorio oficial; el release estable a veces solo trae el código fuente), el modelo de voz (unos 470 MB, con su huella comprobada) y el que reconoce tu voz (con su huella SHA-256), baja con `ollama pull` los modelos que `scripts/recomendar.js` elige para tu equipo e instala los paquetes de npm. Si no hay `config.json`, crea uno sin nombres de modelos para que Nube elija sola. Las descargas muestran su avance. Puedes volver a ejecutarlo sin problema: salta lo que ya está.
+
+Si antes bajaste a mano `voxceleb_resnet34_LM.onnx` desde Hugging Face, no sirve con sherpa-onnx: vuelve a ejecutar el instalador, que baja el modelo correcto (`wespeaker_en_voxceleb_resnet34_LM.onnx`). Después puedes borrar el otro archivo.
 
 **Qué funciona.** Conversar, oírte (whisper.cpp), hablar, reconocer tu voz, leer y crear archivos y documentos de Word, escribir código (se abre en el Bloc de notas, nunca se ejecuta) y maquetas 3D. Los PDF se leen con `pdfjs-dist` y los `.docx`, `.odt` y `.rtf`, con lectores propios; los `.doc` antiguos no: guárdalos como `.docx`.
 
@@ -96,6 +117,25 @@ Mover a la papelera pide confirmación: pregunta, y solo actúa si la respuesta 
 La primera vez que toque el escritorio, Documentos o Descargas, macOS pedirá permiso para la Terminal.
 
 Para agregar una acción: su función en `acciones.js`, su nombre en las listas de `ordenes.js` y un ejemplo en las instrucciones del intérprete.
+
+## Mover archivos y escribir correos
+
+| Se le puede pedir | Ejemplo |
+|---|---|
+| Mover un archivo | "mueve el informe de descargas a documentos", "pasa la foto del viaje al escritorio" |
+| Escribir un correo | "escríbele un correo a juan arroba gmail punto com diciendo que mañana llego tarde", "manda un mail a mamá preguntando cómo sigue" |
+
+Mover pide confirmación. Busca cualquier tipo de archivo por nombre aproximado, en la carpeta que digas o, si no dices cuál, en todas las permitidas. Solo mueve archivos (no carpetas ni enlaces) entre las carpetas de `config.json`, y si el nombre ya existe en el destino no lo pisa: lo deja como `informe (2).pdf`.
+
+Con el correo, Nube nunca envía nada: abre un borrador en tu aplicación de correo (con `mailto:`) con el destinatario, el asunto y el cuerpo que sacó de lo que dictaste. Tú lo revisas y lo envías. Si dices un nombre en vez de una dirección, lo busca en `correo.contactos` de `config.json`:
+
+```json
+"correo": {
+  "contactos": { "mamá": "mama@ejemplo.com", "juan": "juan@gmail.com" }
+}
+```
+
+Si el nombre no está, el borrador se abre sin destinatario y te lo dice. Los mensajes muy largos se recortan porque Windows no abre enlaces `mailto:` de más de unos 1.800 caracteres.
 
 ## Archivos, documentos e imágenes
 

@@ -1,5 +1,6 @@
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
+const fsSync = require('node:fs');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -208,7 +209,7 @@ async function listarLegibles(lugar, extensiones) {
       const ruta = path.join(relativa, entrada.name);
       if (entrada.isDirectory()) {
         if (nivel < NIVELES_DE_SUBCARPETAS) pendientes.push({ relativa: ruta, nivel: nivel + 1 });
-      } else if (entrada.isFile() && extensiones.includes(path.extname(entrada.name).toLowerCase())) {
+      } else if (entrada.isFile() && (!extensiones || extensiones.includes(path.extname(entrada.name).toLowerCase()))) {
         encontrados.push(ruta);
       }
     }
@@ -220,17 +221,17 @@ async function listarLegibles(lugar, extensiones) {
 // ("el pdf del parcial" -> "redes/Parcial de redes.pdf"). Devuelve hasta 5
 // { lugar, archivo, puntaje }; `archivo` es la ruta dentro de la carpeta. Sin
 // lugar, busca en todas las carpetas permitidas. `extensiones` cambia los
-// tipos que se buscan (por defecto, los documentos legibles); un tipo dicho
-// en el pedido ("el pdf") solo vale si es uno de ellos.
+// tipos que se buscan (por defecto, los documentos legibles; null, cualquier
+// archivo); un tipo dicho en el pedido ("el pdf") solo vale si es uno de ellos.
 async function buscarDocumentos(pedido, lugar = null, extensiones = LEGIBLES) {
   const dicho = pedido.replace(/\s+punto\s+(\w+)\s*$/i, '.$1');
   const palabrasDelPedido = palabrasDe(dicho);
   const tipo = palabrasDelPedido.find(
-    (palabra) => Object.hasOwn(TIPOS_PEDIDOS, palabra) && TIPOS_PEDIDOS[palabra].some((extension) => extensiones.includes(extension)),
+    (palabra) => Object.hasOwn(TIPOS_PEDIDOS, palabra) && (!extensiones || TIPOS_PEDIDOS[palabra].some((extension) => extensiones.includes(extension))),
   );
   const pedidas = palabrasDelPedido.filter((palabra) => palabra !== tipo && !PALABRAS_VACIAS.has(palabra));
   if (!pedidas.length) return [];
-  const buscadas = tipo ? TIPOS_PEDIDOS[tipo].filter((extension) => extensiones.includes(extension)) : extensiones;
+  const buscadas = tipo ? TIPOS_PEDIDOS[tipo].filter((extension) => !extensiones || extensiones.includes(extension)) : extensiones;
 
   const puntuados = [];
   for (const donde of lugar ? [lugar] : nombresDeLugares()) {
@@ -352,7 +353,49 @@ async function guardarSinPisar(lugar, nombre, datos) {
   throw new Error(`ya hay demasiados archivos llamados ${name}`);
 }
 
+// La carpeta permitida que contiene esta ruta, o null.
+function lugarDeRuta(ruta, entorno) {
+  const { p } = contextoDe(entorno);
+  return nombresDeLugares().find((lugar) => estaDentro(rutaDe(lugar, '', entorno), ruta, p)) ?? null;
+}
+
+// Mueve un archivo permitido a otra carpeta permitida sin pisar nada: si el
+// nombre ya existe allí, queda como "nombre (2).ext". Devuelve la ruta final.
+// `renombrar` se puede cambiar para probar el cambio de disco.
+function moverArchivo(rutaOrigen, lugarDestino, entorno, { renombrar = fsSync.renameSync } = {}) {
+  const { p } = contextoDe(entorno);
+  const origen = p.resolve(rutaOrigen);
+  const lugarOrigen = lugarDeRuta(origen, entorno);
+  if (lugarOrigen === null) throw new Error('ese archivo no está en una carpeta permitida');
+  const info = fsSync.lstatSync(origen);
+  if (!info.isFile()) throw new Error(`${p.basename(origen)} no es un archivo normal; solo muevo archivos`);
+
+  const base = rutaDe(lugarDestino, '', entorno);
+  const nombre = p.basename(origen);
+  if (p.relative(p.dirname(origen), base) === '') {
+    throw Object.assign(new Error(`${nombre} ya está ${enLugar(lugarDestino)}`), { code: 'MISMA_CARPETA' });
+  }
+
+  const { name, ext } = p.parse(nombre);
+  for (let intento = 1; intento < 100; intento++) {
+    const final = rutaDe(lugarDestino, intento === 1 ? nombre : `${name} (${intento})${ext}`, entorno);
+    if (fsSync.existsSync(final)) continue;
+    try {
+      renombrar(origen, final);
+    } catch (error) {
+      if (error.code !== 'EXDEV') throw error;
+      // Otro disco: se copia sin pisar y solo entonces se quita el original.
+      fsSync.copyFileSync(origen, final, fsSync.constants.COPYFILE_EXCL);
+      fsSync.unlinkSync(origen);
+    }
+    return final;
+  }
+  throw new Error(`ya hay demasiados archivos llamados ${name} en ${lugarDestino}`);
+}
+
 module.exports = {
+  moverArchivo,
+  lugarDeRuta,
   configurarLugares,
   nombresDeLugares,
   rutaDe,

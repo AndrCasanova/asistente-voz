@@ -6,6 +6,12 @@ MODELO_DE_VOZ=modelos/ggml-small.bin
 # Huella publicada por whisper.cpp para ggml-small.bin.
 HUELLA_DEL_MODELO=55356645c2b361a969dfd0ef2c5a50d530afd8d5
 MODELO_DE_HABLANTE=modelos/wespeaker_en_voxceleb_resnet34_LM.onnx
+# SHA-256 del modelo de hablante de k2-fsa (la misma que comprueba instalar.ps1).
+HUELLA_DEL_MODELO_DE_HABLANTE=e9848563da86f263117134dfd7ad63c92355b37de492b55e325400c9d9c39012
+
+sha256() {
+  if command -v shasum >/dev/null; then shasum -a 256 "$1" | cut -d' ' -f1; else sha256sum "$1" | cut -d' ' -f1; fi
+}
 
 if ! command -v brew >/dev/null; then
   echo "Falta Homebrew. Instálalo desde https://brew.sh y vuelve a ejecutar este script." >&2
@@ -33,9 +39,12 @@ if [ ! -f "$MODELO_DE_HABLANTE" ]; then
   echo "Descargando el modelo que reconoce tu voz (unos 27 MB)..."
   curl -L --fail -o "$MODELO_DE_HABLANTE.parcial" \
     https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx
+  if [ "$(sha256 "$MODELO_DE_HABLANTE.parcial")" != "$HUELLA_DEL_MODELO_DE_HABLANTE" ]; then
+    rm -f "$MODELO_DE_HABLANTE.parcial"
+    echo "El modelo de hablante descargado no coincide con la huella esperada. Vuelve a ejecutar este script." >&2
+    exit 1
+  fi
   mv "$MODELO_DE_HABLANTE.parcial" "$MODELO_DE_HABLANTE"
-  # No hay una huella publicada para comparar: se muestra para anotarla.
-  echo "Huella SHA-256 del modelo de hablante: $(shasum -a 256 "$MODELO_DE_HABLANTE" | cut -d' ' -f1)"
 fi
 
 if ! curl -s -o /dev/null http://localhost:11434; then
@@ -55,4 +64,11 @@ fi
 
 npm install
 
-echo "Instalación terminada. Abre el asistente con: npm start"
+echo "Instalación terminada. Abre el asistente con: npm start (o doble clic en iniciar.command)"
+
+if [ -t 0 ]; then
+  read -r -p "¿Abro Nube ahora? (s/n) " respuesta
+  case "$respuesta" in
+    [sS]*) npm start ;;
+  esac
+fi

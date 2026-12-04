@@ -5,7 +5,14 @@ html, body {
   font: 13px/1.4 -apple-system, "Helvetica Neue", sans-serif;
 }
 
+html, body {
+  height: 100%;
+}
+
 main {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: auto;
   padding: 14px 18px 18px;
 }
 
@@ -111,4 +118,67 @@ button:disabled {
 
 #estado {
   margin: 0;
+}
+
+.instalables h3 {
+  margin: 10px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #9aa6b8;
+}
+
+.modelo {
+  padding: 6px 0;
+  border-top: 1px solid #2a3140;
+}
+
+.modelo .cabecera {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.modelo strong {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.etiqueta {
+  color: #8fd19e;
+  font-size: 12px;
+}
+
+.etiqueta.justo {
+  color: #ffd98a;
+}
+
+.modelo small {
+  display: block;
+  color: #9aa6b8;
+}
+
+button.instalar,
+button.cancelar {
+  padding: 3px 10px;
+}
+
+button.cancelar {
+  background: #3a4252;
+}
+
+.progreso {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.progreso progress {
+  flex: 1;
+  min-width: 0;
+}
+
+.avance {
+  color: #9aa6b8;
+  font-size: 12px;
 }

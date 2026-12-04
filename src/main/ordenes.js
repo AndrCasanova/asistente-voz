@@ -25,6 +25,8 @@ const ACCIONES = [
   'escribir_codigo',
   'crear_maqueta',
   'ajustar_maqueta',
+  'mover_archivo',
+  'escribir_correo',
 ];
 const NECESITAN_TEXTO = [
   'abrir_aplicacion',
@@ -39,6 +41,8 @@ const NECESITAN_TEXTO = [
   'escribir_codigo',
   'crear_maqueta',
   'ajustar_maqueta',
+  'mover_archivo',
+  'escribir_correo',
 ];
 
 // Las carpetas las define el usuario en config.json, así que el esquema y las
@@ -50,6 +54,7 @@ function esquema() {
       accion: { type: 'string', enum: [...ACCIONES, 'ninguna'] },
       texto: { type: 'string' },
       lugar: { type: 'string', enum: nombresDeLugares() },
+      destino: { type: 'string', enum: [...nombresDeLugares(), 'ninguno'] },
     },
     required: ['accion'],
     additionalProperties: false,
@@ -58,10 +63,11 @@ function esquema() {
 
 function instrucciones() {
   return `Eres el intérprete de órdenes de un asistente de escritorio en macOS. Lee lo que dijo el usuario y responde solo con un objeto JSON:
-- "accion": abrir_aplicacion, crear_carpeta, abrir_carpeta, mover_a_papelera, buscar_en_internet, subir_volumen, bajar_volumen, quitar_sonido, poner_sonido, recordar, olvidar, leer_archivo, crear_documento, crear_imagen, escribir_codigo, crear_maqueta, ajustar_maqueta o ninguna.
-- "texto": solo si la acción lo necesita: el nombre de la aplicación, de la carpeta o del archivo, lo que hay que buscar, el dato que hay que recordar u olvidar, el tema del documento, lo que hay que programar con las palabras del usuario, la descripción de la imagen traducida al inglés, el nombre de la foto o la descripción del objeto para una maqueta 3D, o el cambio que se pide a la maqueta.
-- "lugar": solo para carpetas y archivos, y solo si el usuario dice dónde: ${nombresDeLugares().join(', ')}.
-Usa "ninguna" cuando el usuario conversa, pregunta algo o pide algo que no está en la lista, como contar o explicar. Las carpetas solo se crean cuando pide una carpeta, los documentos solo cuando pide un documento, un Word o un informe, escribir_codigo cuando pide un programa, un script, una función o una página web, crear_maqueta cuando pide una maqueta o un modelo 3D de una foto o de un objeto, y ajustar_maqueta cuando pide cambiar la maqueta que acaba de hacer.
+- "accion": abrir_aplicacion, crear_carpeta, abrir_carpeta, mover_a_papelera, buscar_en_internet, subir_volumen, bajar_volumen, quitar_sonido, poner_sonido, recordar, olvidar, leer_archivo, crear_documento, crear_imagen, escribir_codigo, crear_maqueta, ajustar_maqueta, mover_archivo, escribir_correo o ninguna.
+- "texto": solo si la acción lo necesita: el nombre de la aplicación, de la carpeta o del archivo, lo que hay que buscar, el dato que hay que recordar u olvidar, el tema del documento, lo que hay que programar con las palabras del usuario, la descripción de la imagen traducida al inglés, el nombre de la foto o la descripción del objeto para una maqueta 3D, el cambio que se pide a la maqueta, el nombre del archivo que hay que mover, o todo lo que el usuario dictó sobre un correo (a quién y qué decirle), sin resumir.
+- "lugar": solo para carpetas y archivos, y solo si el usuario dice dónde: ${nombresDeLugares().join(', ')}. En mover_archivo es la carpeta donde está el archivo.
+- "destino": solo en mover_archivo, la carpeta a la que va el archivo: ${nombresDeLugares().join(', ')}. En las demás acciones se omite.
+Usa "ninguna" cuando el usuario conversa, pregunta algo o pide algo que no está en la lista, como contar o explicar. Las carpetas solo se crean cuando pide una carpeta, los documentos solo cuando pide un documento, un Word o un informe, escribir_codigo cuando pide un programa, un script, una función o una página web, crear_maqueta cuando pide una maqueta o un modelo 3D de una foto o de un objeto, ajustar_maqueta cuando pide cambiar la maqueta que acaba de hacer, mover_archivo cuando pide mover o pasar un archivo a otra carpeta, y escribir_correo cuando pide escribir o mandar un correo, un mail o un email.
 
 Ejemplos:
 abre Safari -> {"accion":"abrir_aplicacion","texto":"Safari"}
@@ -91,6 +97,10 @@ hazme una maqueta 3D de la foto del gato -> {"accion":"crear_maqueta","texto":"g
 convierte en 3D la foto perro de descargas -> {"accion":"crear_maqueta","texto":"perro","lugar":"descargas"}
 haz un modelo 3D de una silla -> {"accion":"crear_maqueta","texto":"una silla"}
 a la maqueta hazle la cabeza más grande -> {"accion":"ajustar_maqueta","texto":"la cabeza más grande"}
+mueve el informe de descargas a documentos -> {"accion":"mover_archivo","texto":"informe","lugar":"descargas","destino":"documentos"}
+pasa la foto del viaje al escritorio -> {"accion":"mover_archivo","texto":"foto del viaje","destino":"escritorio"}
+escríbele un correo a juan arroba gmail punto com diciendo que mañana llego tarde -> {"accion":"escribir_correo","texto":"a juan arroba gmail punto com diciendo que mañana llego tarde"}
+manda un mail a mamá preguntando cómo sigue -> {"accion":"escribir_correo","texto":"a mamá preguntando cómo sigue"}
 ¿qué es una maqueta? -> {"accion":"ninguna"}
 ¿qué es una variable en programación? -> {"accion":"ninguna"}
 crea un cuento corto -> {"accion":"ninguna"}
@@ -116,6 +126,10 @@ const PISTAS = new RegExp(
       'lee\\w*', 'leer\\w*', 'resum\\w*', 'archivo\\w*', 'pdf', 'documento\\w*', 'word', 'informe\\w*', 'redact\\w*',
       'escrib\\w*', 'program\\w*', 'codigo\\w*', 'script\\w*', 'funcion\\w*', 'pagina\\w*', 'imagen\\w*', 'dibuj\\w*', 'pinta\\w*', 'ilustra\\w*', 'foto\\w*',
       'maqueta\\w*', '3d', 'tridimensional\\w*',
+      'mueve\\w*', 'mover\\w*', 'traslad\\w*',
+      // "pasa" solo cuenta si va hacia una carpeta: "pasa algo" es conversación.
+      'pas[ae]\\w*(?:\\s+\\S+){0,6}?\\s+(?:al\\s+escritorio|a\\s+(?:la\\s+carpeta|documentos|descargas))',
+      'correo\\w*', 'e-?mail\\w*', 'mails?',
     ].join('|') +
     ')\\b',
 );
@@ -156,8 +170,14 @@ function leerOrden(salida) {
     return { accion: 'abrir_carpeta', texto: '', lugar: nombrado };
   }
   // Para leer o buscar una foto, si no dijo dónde, se busca en todas las carpetas permitidas.
-  const porDefecto = ['leer_archivo', 'crear_maqueta'].includes(orden.accion) ? null : 'escritorio';
+  // Al mover, sin origen se busca el archivo en todas las carpetas permitidas.
+  const porDefecto = ['leer_archivo', 'crear_maqueta', 'mover_archivo'].includes(orden.accion) ? null : 'escritorio';
   const lugar = lugares.includes(orden.lugar) ? orden.lugar : porDefecto;
+
+  if (orden.accion === 'mover_archivo') {
+    if (!lugares.includes(orden.destino)) return null;
+    return { accion: orden.accion, texto, lugar, destino: orden.destino };
+  }
 
   const volumen = VOLUMEN_DE[orden.accion];
   if (volumen) return { accion: 'ajustar_volumen', texto: '', lugar, volumen };
@@ -169,7 +189,8 @@ async function interpretar(dicho, llm, corte) {
     { role: 'system', content: instrucciones() },
     { role: 'user', content: dicho },
   ];
-  return leerOrden(await pedirJSON(mensajes, esquema(), llm, corte));
+  // El correo se transcribe entero en "texto": necesita más espacio que una orden corta.
+  return leerOrden(await pedirJSON(mensajes, esquema(), llm, corte, 150));
 }
 
 module.exports = { pareceOrden, esAfirmacion, leerOrden, interpretar };

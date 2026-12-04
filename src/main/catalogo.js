@@ -10,6 +10,12 @@ const TAREAS = {
       { nombre: 'llama3.2:3b', minimoGB: 8 },
       { nombre: 'llama3.2:1b', minimoGB: 4 },
     ],
+    extras: [
+      { nombre: 'qwen2.5:3b', minimoGB: 8, nota: 'no está evaluado con las órdenes de Nube' },
+      { nombre: 'gemma3:4b', minimoGB: 8, nota: 'no está evaluado con las órdenes de Nube' },
+      { nombre: 'qwen2.5:7b', minimoGB: 16, nota: 'no está evaluado con las órdenes de Nube' },
+      { nombre: 'llama3.1:8b', minimoGB: 16, nota: 'no está evaluado con las órdenes de Nube' },
+    ],
   },
   programacion: {
     titulo: 'Programación',
@@ -19,6 +25,10 @@ const TAREAS = {
       { nombre: 'qwen2.5-coder:3b', minimoGB: 8 },
       { nombre: 'qwen2.5-coder:1.5b', minimoGB: 4 },
     ],
+    extras: [
+      { nombre: 'deepseek-coder:6.7b', minimoGB: 16, nota: 'alternativa para escribir código' },
+      { nombre: 'qwen2.5-coder:14b', minimoGB: 32, requiereAceleracion: true, nota: 'el más capaz; necesita gráfica o chip con aceleración' },
+    ],
   },
   vision: {
     titulo: 'Visión',
@@ -27,6 +37,12 @@ const TAREAS = {
       { nombre: 'qwen3-vl:8b-instruct', minimoGB: 16, requiereAceleracion: true },
       { nombre: 'qwen3-vl:4b-instruct', minimoGB: 8 },
       { nombre: 'qwen3-vl:2b-instruct', minimoGB: 4 },
+    ],
+    extras: [
+      { nombre: 'gemma3:4b', minimoGB: 8, nota: 'las maquetas están afinadas con qwen3-vl' },
+      { nombre: 'qwen2.5vl:3b', minimoGB: 8, nota: 'las maquetas están afinadas con qwen3-vl' },
+      { nombre: 'qwen2.5vl:7b', minimoGB: 16, nota: 'las maquetas están afinadas con qwen3-vl' },
+      { nombre: 'llava:7b', minimoGB: 16, nota: 'las maquetas están afinadas con qwen3-vl' },
     ],
   },
   oido: {
@@ -75,4 +91,23 @@ function elegirAutomatico(tarea, equipo, instalados) {
   return { nombre: sugerido, instalado: false, recomendado: sugerido };
 }
 
-module.exports = { TAREAS, NOMBRES_DE_TAREAS, OIDOS, archivoDeOido, recomendado, elegirAutomatico, estaInstalado };
+// Lo que se puede instalar desde Ajustes para una tarea: candidatos y extras
+// que aún no están, primero los que caben. El oído lo descarga el instalador.
+function instalables(tarea, equipo, instalados) {
+  if (tarea === 'oido') return [];
+  const { candidatos, extras = [] } = TAREAS[tarea];
+  const sugerido = recomendado(tarea, equipo);
+  const lista = [...candidatos, ...extras]
+    .filter((c) => !estaInstalado(c.nombre, instalados))
+    .map((c) => ({ nombre: c.nombre, cabe: cabe(c, equipo), recomendado: c.nombre === sugerido, nota: c.nota ?? null }));
+  return [...lista.filter((c) => c.cabe), ...lista.filter((c) => !c.cabe)];
+}
+
+// Lista blanca de lo que Ajustes puede descargar.
+function esDelCatalogo(nombre) {
+  return NOMBRES_DE_TAREAS.some(
+    (tarea) => tarea !== 'oido' && [...TAREAS[tarea].candidatos, ...(TAREAS[tarea].extras ?? [])].some((c) => c.nombre === nombre),
+  );
+}
+
+module.exports = { TAREAS, NOMBRES_DE_TAREAS, OIDOS, archivoDeOido, recomendado, elegirAutomatico, estaInstalado, instalables, esDelCatalogo };

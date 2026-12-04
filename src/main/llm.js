@@ -63,13 +63,13 @@ async function* conversar(mensajes, llm, corte) {
 // Devuelve el texto tal cual lo escribió el modelo. El esquema obliga a los
 // servidores que lo soportan a producir JSON válido; los que no, lo ignoran,
 // así que quien llama debe validar igual.
-async function pedirJSON(mensajes, esquema, llm, corte) {
+async function pedirJSON(mensajes, esquema, llm, corte, tokensMaximos = 60) {
   const respuesta = await pedir(
     {
       messages: mensajes,
       temperature: 0,
       // Una orden cabe de sobra; el tope evita que un modelo que divague haga esperar.
-      max_tokens: 60,
+      max_tokens: tokensMaximos,
       response_format: { type: 'json_schema', json_schema: { name: 'orden', strict: true, schema: esquema } },
     },
     llm,
@@ -137,6 +137,44 @@ async function modelosInstalados(llm) {
   } catch {
     return [];
   }
+}
+
+// Baja un modelo con /api/pull. Ollama responde con una línea JSON por avance;
+// una línea puede llegar partida entre dos fragmentos, por eso se acumula.
+async function descargarModelo(llm, nombre, alAvanzar, senal) {
+  const respuesta = await fetch(`${baseNativa(llm)}/api/pull`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: nombre, stream: true }),
+    signal: senal,
+  });
+  if (!respuesta.ok) throw new Error(`Ollama respondió ${respuesta.status} al descargar ${nombre}.`);
+  if (!respuesta.body) throw new Error('Ollama no envió el avance de la descarga.');
+
+  let terminado = false;
+  const procesar = (linea) => {
+    if (!linea.trim()) return;
+    let datos;
+    try {
+      datos = JSON.parse(linea);
+    } catch {
+      return;
+    }
+    if (datos.error) throw new Error(String(datos.error));
+    alAvanzar({ estado: datos.status ?? '', completado: datos.completed ?? 0, total: datos.total ?? 0 });
+    if (datos.status === 'success') terminado = true;
+  };
+
+  const decodificador = new TextDecoder();
+  let pendiente = '';
+  for await (const trozo of respuesta.body) {
+    pendiente += decodificador.decode(trozo, { stream: true });
+    const lineas = pendiente.split('\n');
+    pendiente = lineas.pop();
+    lineas.forEach(procesar);
+  }
+  procesar(pendiente + decodificador.decode());
+  if (!terminado) throw new Error(`La descarga de ${nombre} se cortó antes de terminar.`);
 }
 
 const tieneVision = async (llm, modelo) => (await capacidadesDe(baseNativa(llm), modelo)).includes('vision');
@@ -299,5 +337,6 @@ module.exports = {
   liberarOtrosModelos,
   pedirMaqueta,
   modelosInstalados,
+  descargarModelo,
   tieneVision,
 };

@@ -7,14 +7,17 @@ const {
   destinoDelModelo,
   precalentar,
   redactar,
+  pedirJSON,
   liberarOtrosModelos,
   pedirMaqueta,
   modelosInstalados,
+  descargarModelo,
   tieneVision,
 } = require('./llm');
 const { leerConfiguracion } = require('./configuracion');
+const { ESQUEMA_DE_BORRADOR } = require('./correo');
 const { describirEquipo, resumenDelEquipo } = require('./equipo');
-const { TAREAS, NOMBRES_DE_TAREAS, OIDOS, archivoDeOido } = require('./catalogo');
+const { TAREAS, NOMBRES_DE_TAREAS, OIDOS, archivoDeOido, instalables, esDelCatalogo } = require('./catalogo');
 const { validarPreferencias, leerPreferencias, guardarPreferencias, resolverModelos } = require('./modelos');
 const {
   generarMaqueta,
@@ -117,6 +120,11 @@ const REDACCION =
   'secciones que empiezan con "## "; párrafos de texto normal; listas con "- "; negrita con **así**. ' +
   'Unas 350 palabras. Empieza directamente con el título, sin saludar ni explicar lo que vas a hacer. ' +
   'No inventes datos, fechas ni cifras que no conozcas con seguridad.';
+const REDACCION_DE_CORREO =
+  'Preparas el borrador de un correo a partir de lo que dictó el usuario. Responde solo con un objeto JSON: ' +
+  '"destinatario" es a quien va, tal como lo dijo el usuario (una dirección de correo o un nombre; vacío si no lo dijo); ' +
+  '"asunto" es un asunto corto; "cuerpo" es el mensaje, breve y en español, escrito en primera persona del usuario. ' +
+  'No inventes datos, fechas ni cifras que el usuario no dijo.';
 const PROGRAMACION =
   'Eres un programador experto. Escribe el código completo que te piden, listo para usar. Responde con ' +
   'una primera línea "Archivo: nombre_del_archivo.extensión" y después un solo bloque de código que ' +
@@ -372,6 +380,7 @@ async function estadoDeAjustes() {
       eleccion: modelosElegidos[tarea].origen === 'automatico' ? 'auto' : modelosElegidos[tarea].nombre,
       efectivo: modelosElegidos[tarea],
       opciones: await opcionesDe(tarea),
+      instalables: instalables(tarea, equipo, tarea === 'oido' ? [] : instalados.ollama),
     })),
   );
   return { equipo: resumenDelEquipo(equipo), avisos: avisosDeModelos, tareas };
@@ -399,8 +408,45 @@ async function guardarAjustes(datos) {
   return estadoDeAjustes();
 }
 
+// Una sola descarga a la vez. Si se cierra la ventana la descarga sigue, por
+// eso cada envío de progreso comprueba que la ventana exista.
+let descargaEnCurso = null;
+const MILISEGUNDOS_ENTRE_PROGRESOS = 200;
+
+async function instalarModelo(nombre) {
+  if (typeof nombre !== 'string' || !esDelCatalogo(nombre)) return { error: 'Ese modelo no está en la lista de Nube.' };
+  if (descargaEnCurso) return { error: 'Ya hay una descarga en curso.' };
+  const control = new AbortController();
+  descargaEnCurso = control;
+  let ultimoEnvio = 0;
+  const enviar = (datos) => {
+    if (ajustes && !ajustes.isDestroyed()) ajustes.webContents.send('ajustes-progreso', { nombre, ...datos });
+  };
+  try {
+    await descargarModelo(
+      config.llm,
+      nombre,
+      (datos) => {
+        const ahora = Date.now();
+        if (ahora - ultimoEnvio < MILISEGUNDOS_ENTRE_PROGRESOS && datos.estado !== 'success') return;
+        ultimoEnvio = ahora;
+        enviar(datos);
+      },
+      control.signal,
+    );
+  } catch (error) {
+    if (control.signal.aborted) return { error: 'Descarga cancelada' };
+    if (error instanceof TypeError) return { error: 'No pude hablar con Ollama; ¿está abierto?' };
+    return { error: error.message };
+  } finally {
+    descargaEnCurso = null;
+  }
+  instalados = await leerInstalados();
+  return estadoDeAjustes();
+}
+
 // Una sola ventana de ajustes, con las mismas protecciones que el visor: solo
-// habla con main por los dos canales de preload-ajustes.js.
+// habla con main por los canales de preload-ajustes.js.
 function abrirAjustes() {
   if (ajustes && !ajustes.isDestroyed()) {
     ajustes.show();
@@ -408,7 +454,7 @@ function abrirAjustes() {
   }
   ajustes = new BrowserWindow({
     width: 460,
-    height: 560,
+    height: 680,
     title: 'Ajustes de Nube',
     webPreferences: {
       preload: path.join(__dirname, 'preload-ajustes.js'),
@@ -445,6 +491,19 @@ const entorno = {
       corte.signal,
       config.documentos.tokens,
     ),
+  // Una segunda llamada al modelo de conversación: la primera solo interpreta la orden.
+  redactarCorreo: (dictado) =>
+    pedirJSON(
+      [
+        { role: 'system', content: REDACCION_DE_CORREO + (config.usuario ? ` Firma el correo como ${config.usuario}.` : '') },
+        { role: 'user', content: dictado },
+      ],
+      ESQUEMA_DE_BORRADOR,
+      config.llm,
+      corte.signal,
+      400,
+    ),
+  contactosDeCorreo: config.correo?.contactos ?? {},
   dibujanteDisponible: async () => !destinoDeImagenes.error && dibujanteDisponible(config.imagen),
   programar: (pedido) =>
     redactar(
@@ -883,6 +942,15 @@ app.whenReady().then(async () => {
   ipcMain.handle('ajustes-guardar', async (evento, datos) => {
     if (!vieneDeAjustes(evento)) return null;
     return guardarAjustes(datos);
+  });
+  ipcMain.handle('ajustes-instalar', async (evento, nombre) => {
+    if (!vieneDeAjustes(evento)) return null;
+    return instalarModelo(nombre);
+  });
+  ipcMain.handle('ajustes-cancelar', async (evento) => {
+    if (!vieneDeAjustes(evento)) return null;
+    descargaEnCurso?.abort();
+    return true;
   });
   ipcMain.on('callar', (evento) => {
     if (vieneDeLaVentana(evento)) corte.abort();

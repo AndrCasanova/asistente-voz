@@ -73,6 +73,10 @@ function prepararBibliotecasNativas({ plataforma = process.platform, entorno = p
 // sherpa-onnx es opcional: sin él, Nube funciona igual pero sin reconocer voces.
 function crearExtractor(rutaModelo) {
   if (!fs.existsSync(rutaModelo)) {
+    const deHuggingFace = path.join(path.dirname(rutaModelo), 'voxceleb_resnet34_LM.onnx');
+    if (fs.existsSync(deHuggingFace)) {
+      throw new Error(`${deHuggingFace} viene de Hugging Face y no trae los datos que necesita sherpa-onnx. Ejecuta ${process.platform === 'win32' ? 'instalar.ps1' : './instalar.sh'} de nuevo para descargar wespeaker_en_voxceleb_resnet34_LM.onnx.`);
+    }
     throw new Error(`Falta el modelo de voz en ${rutaModelo}. Ejecuta ${process.platform === 'win32' ? 'instalar.ps1' : './instalar.sh'} para descargarlo.`);
   }
   let sherpa;

@@ -93,3 +93,33 @@ test('las órdenes de maqueta se entienden y no se confunden con la charla', () 
   // Esta acción solo la origina una foto soltada en la ventana, nunca el modelo.
   assert.equal(leerOrden('{"accion":"maqueta_de_foto_soltada","texto":"x"}'), null);
 });
+
+test('pareceOrden reconoce mover archivos y escribir correos', () => {
+  for (const orden of ['mueve el informe de descargas a documentos', 'Muévelo al escritorio', 'pasa la foto del viaje al escritorio', 'pásame ese archivo a la carpeta de fotos', 'traslada las notas a documentos', 'escríbele un correo a Juan', 'manda un mail a mamá', 'envía un email al profe', 'redacta un e-mail']) {
+    assert.equal(pareceOrden(orden), true, orden);
+  }
+  for (const charla of ['¿Qué pasa hoy?', 'Pasa que estoy cansado', 'Pasa por mi casa mañana', 'Se me pasó la hora']) {
+    assert.equal(pareceOrden(charla), false, charla);
+  }
+});
+
+test('leerOrden valida mover_archivo: el origen es opcional y el destino obligatorio', () => {
+  assert.deepEqual(leerOrden('{"accion":"mover_archivo","texto":"informe","lugar":"descargas","destino":"documentos"}'), {
+    accion: 'mover_archivo', texto: 'informe', lugar: 'descargas', destino: 'documentos',
+  });
+  // Sin origen válido se busca en todas las carpetas, no en el escritorio.
+  assert.deepEqual(leerOrden('{"accion":"mover_archivo","texto":"foto del viaje","destino":"escritorio"}'), {
+    accion: 'mover_archivo', texto: 'foto del viaje', lugar: null, destino: 'escritorio',
+  });
+  assert.equal(leerOrden('{"accion":"mover_archivo","texto":"foto","lugar":"luna","destino":"escritorio"}').lugar, null);
+  assert.equal(leerOrden('{"accion":"mover_archivo","texto":"foto","destino":"ninguno"}'), null);
+  assert.equal(leerOrden('{"accion":"mover_archivo","texto":"foto","destino":"luna"}'), null);
+  assert.equal(leerOrden('{"accion":"mover_archivo","texto":"foto"}'), null);
+  assert.equal(leerOrden('{"accion":"mover_archivo","destino":"documentos"}'), null);
+});
+
+test('leerOrden valida escribir_correo: necesita lo dictado', () => {
+  const dictado = 'a juan arroba gmail punto com diciendo que mañana llego tarde';
+  assert.equal(leerOrden(JSON.stringify({ accion: 'escribir_correo', texto: dictado })).texto, dictado);
+  assert.equal(leerOrden('{"accion":"escribir_correo"}'), null);
+});

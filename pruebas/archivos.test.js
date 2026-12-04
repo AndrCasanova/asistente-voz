@@ -216,13 +216,13 @@ test('buscarDocumentos ignora tildes, mayúsculas, guiones bajos y busca en subc
 test('buscarDocumentos respeta el tipo pedido y acepta una letra de error', async () => {
   crear('Documents/Contrato de alquiler.pdf');
   crear('Documents/Contrato de alquiler.txt');
-  crear('Documents/Presupuesto anual.docx');
+  crear('Documents/Presupuesto zeta.docx');
 
   assert.deepEqual(nombres(await buscarDocumentos('el pdf del contrato de alquiler', 'documentos')), ['Contrato de alquiler.pdf']);
   assert.deepEqual(nombres(await buscarDocumentos('contrato alquiler texto', 'documentos')), ['Contrato de alquiler.txt']);
-  assert.deepEqual(nombres(await buscarDocumentos('presupuesto anuel', 'documentos')), ['Presupuesto anual.docx']);
-  assert.deepEqual(nombres(await buscarDocumentos('word presupuesto', 'documentos')), ['Presupuesto anual.docx']);
-  assert.deepEqual(await buscarDocumentos('presupuesto anual markdown', 'documentos'), []);
+  assert.deepEqual(nombres(await buscarDocumentos('presupuesto anuel', 'documentos')), ['Presupuesto zeta.docx']);
+  assert.deepEqual(nombres(await buscarDocumentos('word presupuesto', 'documentos')), ['Presupuesto zeta.docx']);
+  assert.deepEqual(await buscarDocumentos('presupuesto zeta markdown', 'documentos'), []);
   assert.deepEqual(await buscarDocumentos('el pdf', 'documentos'), []);
 });
 
@@ -477,4 +477,103 @@ test('una foto soltada en la ventana pregunta antes de hacer la maqueta', async 
 
   const mala = await ejecutarOrden({ accion: 'maqueta_de_foto_soltada', texto: 'x.gif', foto: new Uint8Array(Buffer.from('GIF89a')) }, entorno);
   assert.equal(mala.hecho, false);
+});
+
+const { moverArchivo } = require('../src/main/archivos');
+
+function archivoDePrueba(carpeta, nombre, contenido = 'x') {
+  const ruta = path.join(casa, carpeta, nombre);
+  fs.writeFileSync(ruta, contenido);
+  return ruta;
+}
+
+test('moverArchivo mueve el archivo y devuelve la ruta final', () => {
+  configurarLugares();
+  const origen = archivoDePrueba('Downloads', 'mover-uno.pdf', 'datos');
+  const final = moverArchivo(origen, 'documentos');
+  assert.equal(final, path.join(casa, 'Documents', 'mover-uno.pdf'));
+  assert.equal(fs.readFileSync(final, 'utf8'), 'datos');
+  assert.equal(fs.existsSync(origen), false);
+});
+
+test('moverArchivo no pisa un archivo que ya existe: usa (2), (3)', () => {
+  configurarLugares();
+  fs.writeFileSync(path.join(casa, 'Documents', 'pisar.txt'), 'viejo');
+  const primero = moverArchivo(archivoDePrueba('Downloads', 'pisar.txt', 'nuevo 1'), 'documentos');
+  const segundo = moverArchivo(archivoDePrueba('Downloads', 'pisar.txt', 'nuevo 2'), 'documentos');
+  assert.equal(path.basename(primero), 'pisar (2).txt');
+  assert.equal(path.basename(segundo), 'pisar (3).txt');
+  assert.equal(fs.readFileSync(path.join(casa, 'Documents', 'pisar.txt'), 'utf8'), 'viejo');
+  assert.equal(fs.readFileSync(primero, 'utf8'), 'nuevo 1');
+});
+
+test('moverArchivo rechaza carpetas y enlaces simbólicos', () => {
+  configurarLugares();
+  fs.mkdirSync(path.join(casa, 'Downloads', 'una-carpeta'));
+  assert.throws(() => moverArchivo(path.join(casa, 'Downloads', 'una-carpeta'), 'documentos'), /no es un archivo normal/);
+  const real = archivoDePrueba('Downloads', 'real.txt');
+  const enlace = path.join(casa, 'Downloads', 'enlace.txt');
+  fs.symlinkSync(real, enlace);
+  assert.throws(() => moverArchivo(enlace, 'documentos'), /no es un archivo normal/);
+  assert.ok(fs.existsSync(real));
+});
+
+test('moverArchivo rechaza destinos u orígenes fuera de las carpetas permitidas', () => {
+  configurarLugares();
+  const origen = archivoDePrueba('Downloads', 'destino-malo.txt');
+  assert.throws(() => moverArchivo(origen, 'llaves'), /no es una carpeta permitida/);
+  assert.throws(() => moverArchivo(path.join(casa, '.ssh', 'id_rsa'), 'documentos'), /no está en una carpeta permitida/);
+  assert.throws(() => moverArchivo('/etc/hosts', 'documentos'), /no está en una carpeta permitida/);
+  assert.ok(fs.existsSync(origen));
+});
+
+test('moverArchivo rechaza la misma carpeta', () => {
+  configurarLugares();
+  const origen = archivoDePrueba('Documents', 'ya-aqui.txt');
+  assert.throws(() => moverArchivo(origen, 'documentos'), /ya-aqui\.txt ya está en Documentos/);
+  assert.ok(fs.existsSync(origen));
+});
+
+test('moverArchivo copia y borra el original si el disco es otro (EXDEV)', () => {
+  configurarLugares();
+  const origen = archivoDePrueba('Downloads', 'otro-disco.txt', 'contenido');
+  const otroDisco = () => { throw Object.assign(new Error('cross-device'), { code: 'EXDEV' }); };
+  const final = moverArchivo(origen, 'escritorio', undefined, { renombrar: otroDisco });
+  assert.equal(fs.readFileSync(final, 'utf8'), 'contenido');
+  assert.equal(fs.existsSync(origen), false);
+  const otroError = () => { throw Object.assign(new Error('x'), { code: 'EIO' }); };
+  const segundo = archivoDePrueba('Downloads', 'otro-error.txt');
+  assert.throws(() => moverArchivo(segundo, 'escritorio', undefined, { renombrar: otroError }), /x/);
+  assert.ok(fs.existsSync(segundo));
+});
+
+test('mover_archivo busca cualquier extensión, pregunta y mueve solo al confirmar', async () => {
+  configurarLugares();
+  const origen = archivoDePrueba('Downloads', 'Presupuesto zeta.xlsx');
+  const orden = { accion: 'mover_archivo', texto: 'presupuesto zeta', lugar: null, destino: 'documentos' };
+  const pregunta = await ejecutarOrden(orden);
+  assert.equal(pregunta.confirmar, '¿Muevo Presupuesto zeta.xlsx de Descargas a Documentos? Di sí o no.');
+  assert.ok(fs.existsSync(origen));
+  assert.deepEqual(await pregunta.alConfirmar(), { hecho: true, frase: 'Listo, moví Presupuesto zeta.xlsx a Documentos.' });
+  assert.ok(fs.existsSync(path.join(casa, 'Documents', 'Presupuesto zeta.xlsx')));
+
+  assert.deepEqual(await ejecutarOrden({ ...orden, texto: 'no existe nada así', lugar: 'descargas' }), {
+    hecho: false, frase: 'No encontré «no existe nada así» en Descargas.',
+  });
+  assert.deepEqual(await ejecutarOrden(orden), { hecho: false, frase: 'Presupuesto zeta.xlsx ya está en Documentos.' });
+});
+
+test('mover_archivo dice el nombre final si cambió y pregunta si hay varios', async () => {
+  configurarLugares();
+  fs.writeFileSync(path.join(casa, 'Desktop', 'Plan semanal.txt'), 'a');
+  archivoDePrueba('Downloads', 'Plan semanal.txt');
+  const unico = await ejecutarOrden({ accion: 'mover_archivo', texto: 'plan semanal', lugar: 'descargas', destino: 'escritorio' });
+  assert.deepEqual(await unico.alConfirmar(), { hecho: true, frase: 'Listo, moví Plan semanal.txt al escritorio con el nombre Plan semanal (2).txt.' });
+
+  archivoDePrueba('Documents', 'Contrato casa.pdf');
+  archivoDePrueba('Downloads', 'Contrato casa.pdf');
+  const varios = await ejecutarOrden({ accion: 'mover_archivo', texto: 'contrato casa', lugar: null, destino: 'escritorio' });
+  assert.match(varios.preguntar, /Encontré varios/);
+  const elegido = await varios.alResponder('el de descargas');
+  assert.match(elegido.confirmar, /^¿Muevo Contrato casa\.pdf de Descargas al escritorio\?/);
 });

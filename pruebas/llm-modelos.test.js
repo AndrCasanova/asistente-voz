@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { modelosInstalados, tieneVision } = require('../src/main/llm');
+const { modelosInstalados, tieneVision, descargarModelo } = require('../src/main/llm');
 
 const llm = { baseUrl: 'http://localhost:11434/v1' };
 
@@ -63,6 +63,89 @@ test('tieneVision es falso para un modelo de solo texto o si falla', async () =>
     assert.equal(await tieneVision(llm, 'caido-de-prueba:1b'), false);
     globalThis.fetch = async () => new Response('', { status: 404 });
     assert.equal(await tieneVision(llm, 'no-existe-de-prueba:1b'), false);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+// Una respuesta en streaming con los fragmentos que se indiquen.
+const enFragmentos = (fragmentos, estado = 200) => {
+  const codificador = new TextEncoder();
+  const cuerpo = new ReadableStream({
+    start(controlador) {
+      for (const f of fragmentos) controlador.enqueue(codificador.encode(f));
+      controlador.close();
+    },
+  });
+  return new Response(cuerpo, { status: estado });
+};
+
+test('descargarModelo pide /api/pull con stream y avisa de cada avance', conFetch(
+  () => enFragmentos([
+    '{"status":"pulling manifest"}\n',
+    '{"status":"pulling abc","total":2000,"completed":500}\n{"status":"pulling abc","total":2000,"completed":2000}\n',
+    '{"status":"verifying sha256 digest"}\n{"status":"success"}\n',
+  ]),
+  async (pedidos) => {
+    const avances = [];
+    await descargarModelo(llm, 'gemma3:4b', (a) => avances.push(a));
+    assert.equal(pedidos[0].url, 'http://127.0.0.1:11434/api/pull');
+    assert.deepEqual(pedidos[0].cuerpo, { model: 'gemma3:4b', stream: true });
+    assert.deepEqual(avances[0], { estado: 'pulling manifest', completado: 0, total: 0 });
+    assert.deepEqual(avances[2], { estado: 'pulling abc', completado: 2000, total: 2000 });
+    assert.equal(avances.at(-1).estado, 'success');
+    assert.equal(avances.length, 5);
+  },
+));
+
+test('descargarModelo junta las líneas partidas entre fragmentos', conFetch(
+  () => enFragmentos(['{"status":"pulling a","tot', 'al":100,"comple', 'ted":40}\n{"stat', 'us":"success"}']),
+  async () => {
+    const avances = [];
+    await descargarModelo(llm, 'llama3.1:8b', (a) => avances.push(a));
+    assert.deepEqual(avances, [
+      { estado: 'pulling a', completado: 40, total: 100 },
+      { estado: 'success', completado: 0, total: 0 },
+    ]);
+  },
+));
+
+test('descargarModelo lanza el error que Ollama escribe en una línea', conFetch(
+  () => enFragmentos(['{"status":"pulling manifest"}\n{"error":"pull model manifest: file does not exist"}\n']),
+  async () => {
+    await assert.rejects(descargarModelo(llm, 'no-existe:1b', () => {}), /file does not exist/);
+  },
+));
+
+test('descargarModelo lanza con el código si la respuesta no es ok', conFetch(
+  () => new Response('', { status: 500 }),
+  async () => {
+    await assert.rejects(descargarModelo(llm, 'gemma3:4b', () => assert.fail('sin avances')), /500/);
+  },
+));
+
+test('descargarModelo avisa si el flujo se corta sin success', conFetch(
+  () => enFragmentos(['{"status":"pulling a","total":10,"completed":1}\n']),
+  async () => {
+    await assert.rejects(descargarModelo(llm, 'gemma3:4b', () => {}), /se cortó/);
+  },
+));
+
+test('descargarModelo respeta la señal de cancelación', async () => {
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async (_url, { signal }) => {
+      const cuerpo = new ReadableStream({
+        start(controlador) {
+          signal.addEventListener('abort', () => controlador.error(signal.reason));
+        },
+      });
+      return new Response(cuerpo);
+    };
+    const control = new AbortController();
+    const promesa = descargarModelo(llm, 'gemma3:4b', () => {}, control.signal);
+    control.abort();
+    await assert.rejects(promesa, (e) => e.name === 'AbortError');
   } finally {
     globalThis.fetch = original;
   }

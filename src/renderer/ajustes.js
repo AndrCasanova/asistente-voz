@@ -35,6 +35,120 @@ function etiquetaDeOpcion(opcion, recomendado) {
   return notas.length ? `${opcion.nombre} (${notas.join(', ')})` : opcion.nombre;
 }
 
+const FORMATO = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
+
+function tamano(bytes, unidad) {
+  return (bytes / (unidad === 'GB' ? 1e9 : 1e6)).toLocaleString('es', FORMATO);
+}
+
+function textoDeProgreso({ estado, completado, total }) {
+  if (!total) return estado;
+  const unidad = total >= 1e9 ? 'GB' : 'MB';
+  return `descargando ${tamano(completado, unidad)} de ${tamano(total, unidad)} ${unidad}`;
+}
+
+const ETIQUETAS_DE_CABIDA = { recomendado: 'recomendado', cabe: 'cabe en tu equipo', justo: 'puede ir lento o no caber' };
+
+function etiquetaDeCabida(modelo) {
+  if (modelo.recomendado) return ETIQUETAS_DE_CABIDA.recomendado;
+  return modelo.cabe ? ETIQUETAS_DE_CABIDA.cabe : ETIQUETAS_DE_CABIDA.justo;
+}
+
+// Solo hay una descarga a la vez: una barra y un botón de cancelar para toda la ventana.
+let quitarEscucha = null;
+
+function ocuparBotones(ocupado) {
+  for (const boton of tareas.querySelectorAll('button.instalar')) boton.disabled = ocupado;
+}
+
+async function instalar(nombre, fila) {
+  ocuparBotones(true);
+  mostrarEstado('');
+  const barra = document.createElement('progress');
+  barra.max = 100;
+  const texto = document.createElement('span');
+  texto.className = 'avance';
+  const cancelar = document.createElement('button');
+  cancelar.type = 'button';
+  cancelar.className = 'cancelar';
+  cancelar.textContent = 'Cancelar';
+  cancelar.addEventListener('click', () => {
+    cancelar.disabled = true;
+    window.ajustes.cancelar();
+  });
+  const avance = document.createElement('div');
+  avance.className = 'progreso';
+  avance.append(barra, texto, cancelar);
+  fila.append(avance);
+  texto.textContent = 'iniciando...';
+
+  quitarEscucha?.();
+  quitarEscucha = window.ajustes.alProgresar((datos) => {
+    if (datos.nombre !== nombre) return;
+    if (datos.total) barra.value = Math.min(100, (datos.completado / datos.total) * 100);
+    else barra.removeAttribute('value');
+    texto.textContent = textoDeProgreso(datos);
+  });
+  try {
+    const respuesta = await window.ajustes.instalar(nombre);
+    if (respuesta?.error) {
+      avance.remove();
+      mostrarEstado(respuesta.error, true);
+    } else {
+      pintar(respuesta);
+      mostrarEstado(`${nombre} instalado.`);
+    }
+  } catch {
+    avance.remove();
+    mostrarEstado('No pude instalar el modelo.', true);
+  } finally {
+    quitarEscucha?.();
+    quitarEscucha = null;
+    ocuparBotones(false);
+  }
+}
+
+function pintarInstalables(tarea, modelos) {
+  const seccion = document.createElement('div');
+  seccion.className = 'instalables';
+  if (tarea === 'oido') {
+    const aviso = document.createElement('p');
+    aviso.className = 'uso';
+    aviso.textContent = 'Los modelos de oído los descarga el instalador.';
+    seccion.append(aviso);
+    return seccion;
+  }
+  if (!modelos.length) return seccion;
+  const titulo = document.createElement('h3');
+  titulo.textContent = 'Otros modelos que puedes instalar';
+  seccion.append(titulo);
+  for (const modelo of modelos) {
+    const fila = document.createElement('div');
+    fila.className = 'modelo';
+    const cabecera = document.createElement('div');
+    cabecera.className = 'cabecera';
+    const nombre = document.createElement('strong');
+    nombre.textContent = modelo.nombre;
+    const cabida = document.createElement('span');
+    cabida.className = modelo.cabe ? 'etiqueta' : 'etiqueta justo';
+    cabida.textContent = etiquetaDeCabida(modelo);
+    const boton = document.createElement('button');
+    boton.type = 'button';
+    boton.className = 'instalar';
+    boton.textContent = 'Instalar';
+    boton.addEventListener('click', () => instalar(modelo.nombre, fila));
+    cabecera.append(nombre, cabida, boton);
+    fila.append(cabecera);
+    if (modelo.nota) {
+      const nota = document.createElement('small');
+      nota.textContent = modelo.nota;
+      fila.append(nota);
+    }
+    seccion.append(fila);
+  }
+  return seccion;
+}
+
 function pintarTarea(datos) {
   const { tarea, titulo, para, eleccion, efectivo, opciones } = datos;
   const caja = document.createElement('div');
@@ -77,7 +191,7 @@ function pintarTarea(datos) {
     mostrarEstado('');
   });
 
-  caja.append(etiqueta, ayuda, selector, uso, pista);
+  caja.append(etiqueta, ayuda, selector, uso, pista, pintarInstalables(tarea, datos.instalables ?? []));
   return caja;
 }
 

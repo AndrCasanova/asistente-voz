@@ -11,6 +11,7 @@ const { prepararBibliotecasNativas } = require('../src/main/voz');
 const { ejecutarOrden } = require('../src/main/acciones');
 const { entornoDeArranque } = require('../scripts/iniciar');
 const { recomendaciones } = require('../scripts/recomendar');
+const { crearExtractor } = require('../src/main/voz');
 
 const casa = 'C:\\Users\\Ana';
 const entorno = {
@@ -226,4 +227,112 @@ test('recomendar imprime un modelo por tarea y --nvidia activa los modelos con a
     'vision qwen3-vl:8b-instruct',
     'oido medium',
   ]);
+});
+
+const raiz = path.join(__dirname, '..');
+const instaladorPs1 = fs.readFileSync(path.join(raiz, 'instalar.ps1'), 'utf8');
+const instaladorSh = fs.readFileSync(path.join(raiz, 'instalar.sh'), 'utf8');
+const urlDelModeloDeHablante = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx';
+
+test('instalar.ps1 empieza con BOM UTF-8', () => {
+  const inicio = fs.readFileSync(path.join(raiz, 'instalar.ps1')).subarray(0, 3);
+  assert.deepEqual([...inicio], [0xef, 0xbb, 0xbf]);
+});
+
+test('instalar.ps1 busca whisper.cpp en la API de releases y acepta solo el repositorio oficial', () => {
+  assert.match(instaladorPs1, /api\.github\.com\/repos\/ggml-org\/whisper\.cpp\/releases/);
+  assert.ok(instaladorPs1.includes("'https://github.com/ggml-org/whisper.cpp/releases/download/'"));
+  assert.match(instaladorPs1, /StartsWith\(\$prefijoDeWhisper\)/);
+});
+
+test('instalar.ps1 descarga con curl.exe y excluye las variantes cuda, cublas y vulkan', () => {
+  assert.match(instaladorPs1, /curl\.exe -L --fail --retry 3/);
+  assert.match(instaladorPs1, /notmatch 'cuda\|cublas\|vulkan/);
+});
+
+test('los dos instaladores usan la misma URL y la misma huella SHA-256 del modelo de hablante', () => {
+  assert.ok(instaladorPs1.includes(urlDelModeloDeHablante));
+  assert.ok(instaladorSh.includes(urlDelModeloDeHablante));
+  const huellaPs1 = instaladorPs1.match(/\$huellaDelModeloDeHablante = '([0-9a-f]{64})'/i)?.[1];
+  const huellaSh = instaladorSh.match(/^HUELLA_DEL_MODELO_DE_HABLANTE=([0-9a-f]{64})$/im)?.[1];
+  assert.ok(huellaPs1);
+  assert.equal(huellaPs1.toLowerCase(), huellaSh?.toLowerCase());
+});
+
+test('ningún instalador baja el modelo de hablante de huggingface.co/wespeaker', () => {
+  assert.ok(!instaladorPs1.includes('huggingface.co/wespeaker'));
+  assert.ok(!instaladorSh.includes('huggingface.co/wespeaker'));
+});
+
+test('crearExtractor explica que el ONNX de Hugging Face no sirve', () => {
+  const carpeta = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'voz-'));
+  try {
+    fs.writeFileSync(path.join(carpeta, 'voxceleb_resnet34_LM.onnx'), 'x');
+    assert.throws(
+      () => crearExtractor(path.join(carpeta, 'wespeaker_en_voxceleb_resnet34_LM.onnx')),
+      /Hugging Face.*wespeaker_en_voxceleb_resnet34_LM\.onnx/,
+    );
+    const vacia = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'voz-'));
+    try {
+      assert.throws(() => crearExtractor(path.join(vacia, 'x.onnx')), /Falta el modelo de voz/);
+    } finally {
+      fs.rmSync(vacia, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(carpeta, { recursive: true, force: true });
+  }
+});
+
+test('abrirCorreo usa openExternal en Windows, /usr/bin/open en Mac y solo acepta mailto', async () => {
+  const abiertas = [];
+  const cargarElectron = () => ({ shell: { openExternal: async (url) => abiertas.push(url) } });
+  await sistema.abrirCorreo('mailto:a@b.com?subject=Hola', { plataforma: 'win32', cargarElectron });
+  assert.deepEqual(abiertas, ['mailto:a@b.com?subject=Hola']);
+
+  const llamadas = [];
+  await sistema.abrirCorreo('mailto:?subject=Hola', { plataforma: 'darwin', ejecutar: async (...args) => llamadas.push(args) });
+  assert.deepEqual(llamadas, [['/usr/bin/open', ['mailto:?subject=Hola']]]);
+
+  for (const url of ['https://ejemplo.com', 'http://ejemplo.com', 'file:///etc/passwd', 'javascript:alert(1)', 'MAILTO:a@b.com', '']) {
+    await assert.rejects(sistema.abrirCorreo(url, { plataforma: 'win32', cargarElectron }), /Solo abro enlaces mailto/, url);
+    await assert.rejects(sistema.abrirCorreo(url, { plataforma: 'darwin', ejecutar: async () => assert.fail('no debe abrir') }), /Solo abro enlaces mailto/, url);
+  }
+  assert.equal(abiertas.length, 1);
+});
+
+test('instalar.cmd y iniciar.cmd tienen finales CRLF y llaman a lo que deben', () => {
+  const raiz = path.join(__dirname, '..');
+  const instalar = fs.readFileSync(path.join(raiz, 'instalar.cmd'), 'utf8');
+  const iniciar = fs.readFileSync(path.join(raiz, 'iniciar.cmd'), 'utf8');
+  for (const texto of [instalar, iniciar]) {
+    assert.ok(!/(^|[^\r])\n/.test(texto), 'todos los finales de línea son CRLF');
+    assert.ok(!/[^\x00-\x7f]/.test(texto), 'sin acentos: cmd no lee UTF-8');
+    assert.match(texto, /cd \/d "%~dp0"/);
+  }
+  assert.match(instalar, /powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0instalar\.ps1"/);
+  assert.match(instalar, /pause/);
+  assert.match(iniciar, /if not exist node_modules/);
+  assert.match(iniciar, /call npm start/);
+});
+
+test('los .command de Mac tienen permiso de ejecución y finales LF', { skip: process.platform === 'win32' }, () => {
+  const raiz = path.join(__dirname, '..');
+  for (const nombre of ['instalar.command', 'iniciar.command']) {
+    const ruta = path.join(raiz, nombre);
+    assert.ok(fs.statSync(ruta).mode & 0o100, `${nombre} es ejecutable`);
+    const texto = fs.readFileSync(ruta, 'utf8');
+    assert.ok(texto.startsWith('#!/bin/bash\n'));
+    assert.ok(!texto.includes('\r'));
+    assert.match(texto, /cd "\$\(dirname "\$0"\)"/);
+  }
+});
+
+test('instalar.ps1 conserva el BOM y los finales LF, y tiene -SinPreguntas', () => {
+  const bytes = fs.readFileSync(path.join(__dirname, '..', 'instalar.ps1'));
+  assert.deepEqual([...bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf]);
+  const texto = bytes.toString('utf8');
+  assert.ok(!texto.includes('\r'));
+  assert.match(texto, /^param\(\[switch\]\$SinPreguntas\)$/m);
+  assert.match(texto, /winget install -e --id \$idDeWinget --accept-package-agreements --accept-source-agreements/);
+  assert.match(texto, /CreateShortcut/);
 });

@@ -17,11 +17,13 @@ const {
   palabrasClave,
   extraerTexto, recortar,
   guardarSinPisar,
+  moverArchivo,
 } = require('./archivos');
+const { normalizarDireccion, esDireccionValida, buscarContacto, armarMailto, leerBorrador } = require('./correo');
 const { documentoWord } = require('./docx');
 const { leerRespuesta } = require('./codigo');
 const { glbDe, fotoValida, BYTES_MAXIMOS_DE_FOTO } = require('./maqueta');
-const { motivoNoDisponible, abrir, abrirComoTexto, abrirEnNavegador } = require('./sistema');
+const { motivoNoDisponible, abrir, abrirComoTexto, abrirEnNavegador, abrirCorreo } = require('./sistema');
 
 const correr = promisify(execFile);
 
@@ -348,6 +350,67 @@ async function ajustarMaqueta({ texto, lugar }, entorno) {
   };
 }
 
+// "a el escritorio" no se dice: enLugar() dice "en el escritorio".
+const haciaLugar = (lugar) => enLugar(lugar).replace(/^en el /, 'al ').replace(/^en /, 'a ');
+
+function proponerMover({ lugar, archivo }, destino) {
+  const nombre = path.basename(archivo);
+  return {
+    confirmar: `¿Muevo ${nombre} ${deLugar(lugar)} ${haciaLugar(destino)}? Di sí o no.`,
+    alConfirmar: async () => {
+      let final;
+      try {
+        final = path.basename(moverArchivo(rutaDe(lugar, archivo), destino));
+      } catch (error) {
+        if (error.code === 'MISMA_CARPETA') return fallo(`${error.message}.`);
+        throw error;
+      }
+      return hecho(`Listo, moví ${nombre} ${haciaLugar(destino)}${final === nombre ? '' : ` con el nombre ${final}`}.`);
+    },
+  };
+}
+
+// Sin lugar de origen se busca en todas las carpetas permitidas.
+async function moverUnArchivo({ texto, lugar, destino }) {
+  const encontrados = await buscarDocumentos(texto, lugar, null);
+  if (!encontrados.length) return fallo(`No encontré «${texto}» ${lugar ? enLugar(lugar) : 'en tus carpetas'}.`);
+  // Lo que ya está suelto en la carpeta de destino no hay que moverlo.
+  const porMover = encontrados.filter((c) => !(c.lugar === destino && path.dirname(c.archivo) === '.'));
+  if (!porMover.length) return fallo(`${path.basename(encontrados[0].archivo)} ya está ${enLugar(destino)}.`);
+  const [primero, segundo] = porMover;
+  if (!segundo || primero.puntaje - segundo.puntaje >= VENTAJA_CLARA) return proponerMover(primero, destino);
+  return elegirDocumento(porMover.slice(0, NUMEROS.length), {
+    pregunta: `¿Cuál muevo ${haciaLugar(destino)}?`,
+    alElegir: (elegido) => proponerMover(elegido, destino),
+  });
+}
+
+// Solo prepara un borrador: no pide confirmación porque abrirlo no envía nada.
+async function escribirCorreo({ texto }, { esperar, redactarCorreo, contactosDeCorreo, abrirCorreo: abrirBorrador }) {
+  await esperar('Te preparo el borrador, dame un momento.');
+  const borrador = leerBorrador(await redactarCorreo(texto));
+  if (!borrador) return fallo('No me salió el borrador. Pídemelo con otras palabras.');
+
+  const dicho = borrador.destinatario;
+  let para = '';
+  let sinContacto = null;
+  if (dicho) {
+    const dictada = normalizarDireccion(dicho);
+    para = esDireccionValida(dictada) ? dictada : (buscarContacto(dicho, contactosDeCorreo) ?? '');
+    if (!para) sinContacto = dicho;
+  }
+  const { url, recortado } = armarMailto({ para, asunto: borrador.asunto, cuerpo: borrador.cuerpo });
+  await abrirBorrador(url);
+
+  const tema = borrador.asunto.replace(/\s+/g, ' ');
+  const aviso = recortado ? ' El mensaje era muy largo y lo recorté.' : '';
+  if (sinContacto) {
+    return hecho(`No tengo el correo de ${sinContacto}; lo dejé vacío. Puedes agregarlo en config.json, en correo.contactos. Abrí el borrador con el asunto '${tema}'.${aviso} Revísalo y envíalo tú.`);
+  }
+  const quien = para ? `para ${para}` : 'sin destinatario';
+  return hecho(`Te abrí un borrador ${quien} con el asunto '${tema}'.${aviso} Revísalo y envíalo tú.`);
+}
+
 // La foto la soltó el usuario en la ventana: no sale del modelo, así que esta
 // acción no está en la lista de órdenes que el intérprete puede elegir.
 function maquetaDeFotoSoltada({ texto, foto }, entorno) {
@@ -374,6 +437,8 @@ const ACCIONES = {
   escribir_codigo: escribirCodigo,
   crear_maqueta: crearMaqueta,
   ajustar_maqueta: ajustarMaqueta,
+  mover_archivo: moverUnArchivo,
+  escribir_correo: escribirCorreo,
   maqueta_de_foto_soltada: maquetaDeFotoSoltada,
 };
 
@@ -412,6 +477,7 @@ async function ejecutarOrden(orden, entorno = {}) {
   const completo = {
     mostrar: (ruta) => abrir(ruta, { plataforma }),
     mostrarComoTexto: (ruta) => abrirComoTexto(ruta, { plataforma }),
+    abrirCorreo: (url) => abrirCorreo(url, { plataforma }),
     ...entorno,
     plataforma,
   };

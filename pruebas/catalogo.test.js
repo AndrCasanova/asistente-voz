@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { recomendado, elegirAutomatico, archivoDeOido } = require('../src/main/catalogo');
+const { TAREAS: CATALOGO, recomendado, elegirAutomatico, archivoDeOido, instalables, esDelCatalogo } = require('../src/main/catalogo');
 const { validarPreferencias, leerPreferencias, guardarPreferencias, resolverModelos } = require('../src/main/modelos');
 
 const MAC = { memoriaGB: 8, acelerador: 'apple' };
@@ -147,4 +147,46 @@ test('guardar escribe con archivo temporal y rename, sin dejar sobras', () => {
   assert.throws(() => guardarPreferencias(raiz, { oido: 'enorme' }), /oido/);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(raiz, 'modelos.json'), 'utf8')), guardado, 'lo inválido no toca el archivo');
   assert.deepEqual(fs.readdirSync(raiz), ['modelos.json']);
+});
+
+test('instalables: candidatos y extras que faltan, primero los que caben', () => {
+  const lista = instalables('conversacion', MAC, ['llama3.2:3b']);
+  assert.deepEqual(lista.map((c) => c.nombre), ['llama3.2:1b', 'qwen2.5:3b', 'gemma3:4b', 'qwen2.5:7b', 'llama3.1:8b']);
+  assert.deepEqual(lista.slice(0, 3).map((c) => c.cabe), [true, true, true]);
+  assert.deepEqual(lista.slice(3).map((c) => c.cabe), [false, false]);
+  assert.equal(lista.find((c) => c.nombre === 'llama3.2:1b').nota, null);
+  assert.match(lista.find((c) => c.nombre === 'gemma3:4b').nota, /no está evaluado/);
+  // Lo instalado, con o sin :latest, no se ofrece.
+  assert.ok(!instalables('conversacion', MAC, ['gemma3:4b']).some((c) => c.nombre === 'gemma3:4b'));
+  assert.equal(instalables('conversacion', MAC, []).filter((c) => c.recomendado).map((c) => c.nombre).join(), 'llama3.2:3b');
+});
+
+test('instalables: la aceleración cuenta y el oído no ofrece nada', () => {
+  const coder = instalables('programacion', { memoriaGB: 32, acelerador: 'cpu' }, []);
+  assert.equal(coder.find((c) => c.nombre === 'qwen2.5-coder:14b').cabe, false);
+  assert.equal(instalables('programacion', { memoriaGB: 32, acelerador: 'apple' }, []).find((c) => c.nombre === 'qwen2.5-coder:14b').cabe, true);
+  assert.deepEqual(instalables('oido', MAC, []), []);
+});
+
+test('esDelCatalogo acepta candidatos y extras de Ollama, y nada más', () => {
+  for (const nombre of ['llama3.2:3b', 'qwen2.5:7b', 'llava:7b', 'qwen2.5-coder:14b']) assert.equal(esDelCatalogo(nombre), true, nombre);
+  for (const nombre of ['small', 'medium', 'llama3.2', 'otro/modelo:1b', '', 'llama3.2:3b ']) assert.equal(esDelCatalogo(nombre), false, nombre);
+});
+
+test('los extras nunca entran en la elección automática', () => {
+  for (const [tarea, { candidatos, extras = [] }] of Object.entries(CATALOGO)) {
+    const propios = new Set(candidatos.map((c) => c.nombre));
+    const todos = TAREAS.includes(tarea) ? [MAC, WINDOWS, NVIDIA, PEQUENO] : [];
+    for (const equipo of todos) {
+      assert.ok(propios.has(recomendado(tarea, equipo)), tarea);
+      const instalados = extras.map((e) => e.nombre);
+      assert.ok(propios.has(elegirAutomatico(tarea, equipo, instalados).nombre), tarea);
+    }
+  }
+});
+
+test('elegir a mano un extra ya instalado es válido en modelos.json', () => {
+  const { preferencias, avisos } = validarPreferencias({ conversacion: 'qwen2.5:7b', vision: 'llava:7b' });
+  assert.deepEqual(avisos, []);
+  assert.deepEqual(preferencias, { conversacion: 'qwen2.5:7b', vision: 'llava:7b' });
 });
