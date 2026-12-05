@@ -48,6 +48,9 @@ test('la única salida a la red es el modelo y la búsqueda que pide el usuario'
   assert.deepEqual([...new Set(direcciones)].sort(), [
     'http://127.0.0.1:',
     'http://127.0.0.1:7860',
+    // Gmail: solo la página de redactar y la bandeja, abiertas en el navegador.
+    'https://mail.google.com/',
+    'https://mail.google.com/mail/?view=cm&fs=1&to=',
     'https://www.google.com/search?q=',
   ]);
   const conEspacios = todas.filter(({ codigo }) => /schemas\.openxmlformats\.org/.test(codigo)).map(({ ruta }) => ruta);

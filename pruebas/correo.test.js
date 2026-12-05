@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { normalizarDireccion, esDireccionValida, buscarContacto, armarMailto, leerBorrador, leerPartes, limpiarAsunto, limpiarDestinatario } = require('../src/main/correo');
+const { normalizarDireccion, esDireccionValida, buscarContacto, armarMailto, armarEnlaceDeGmail, destinoDeCorreo, leerBorrador, leerPartes, limpiarAsunto, limpiarDestinatario } = require('../src/main/correo');
 
 test('normalizarDireccion convierte lo dictado en una dirección', () => {
   assert.equal(normalizarDireccion('juan arroba gmail punto com'), 'juan@gmail.com');
@@ -58,8 +58,9 @@ const { esCancelacion, pareceOrden, leerOrden } = require('../src/main/ordenes')
 
 // Entorno simulado: extraer devuelve lo indicado y redactar arma un cuerpo
 // predecible con los datos que recibió.
-function correoCon({ partes = {}, contactos = {}, borrador } = {}) {
+function correoCon({ partes = {}, contactos = {}, borrador, extra = {} } = {}) {
   const abiertos = [];
+  const enlaces = [];
   const redactados = [];
   const preguntas = [];
   const entorno = {
@@ -72,6 +73,8 @@ function correoCon({ partes = {}, contactos = {}, borrador } = {}) {
     },
     contactosDeCorreo: contactos,
     abrirCorreo: async (url) => abiertos.push(url),
+    abrirEnlace: async (url) => enlaces.push(url),
+    ...extra,
   };
   // Responde cada pregunta con el siguiente dicho y devuelve el resultado final.
   async function conversar(...respuestas) {
@@ -84,7 +87,7 @@ function correoCon({ partes = {}, contactos = {}, borrador } = {}) {
     assert.equal(respuestas.length, 0, 'sobraron respuestas');
     return resultado;
   }
-  return { abiertos, redactados, preguntas, conversar };
+  return { abiertos, enlaces, redactados, preguntas, conversar };
 }
 
 const datosDe = (url) => {
@@ -214,4 +217,90 @@ test('atenderPedido revisa la cancelación antes de llamar a alResponder', () =>
   assert.ok(cancelacion > 0, 'atenderPedido llama a esCancelacion');
   assert.ok(cancelacion < cuerpo.indexOf('pendiente.alResponder(pedido)'), 'la cancelación va antes de alResponder');
   assert.match(cuerpo.slice(cancelacion, cancelacion + 160), /Vale, lo dejo como está\./);
+});
+
+test('armarEnlaceDeGmail codifica los tres campos y acepta un borrador sin destinatario', () => {
+  const { url, recortado } = armarEnlaceDeGmail({ para: 'juan@gmail.com', asunto: 'Llego tarde mañana', cuerpo: 'Hola Juan,\nllego tarde & sin prisa.' });
+  assert.equal(url, 'https://mail.google.com/mail/?view=cm&fs=1&to=juan%40gmail.com&su=Llego%20tarde%20ma%C3%B1ana&body=Hola%20Juan%2C%0Allego%20tarde%20%26%20sin%20prisa.');
+  assert.equal(recortado, false);
+  assert.match(armarEnlaceDeGmail({ asunto: 'Hola', cuerpo: 'x' }).url, /&to=&su=Hola&body=x$/);
+});
+
+test('armarEnlaceDeGmail recorta el cuerpo y rechaza direcciones que cuelan campos', () => {
+  const { url, recortado } = armarEnlaceDeGmail({ para: 'a@b.com', asunto: 'Largo', cuerpo: 'palabra '.repeat(600) });
+  assert.equal(recortado, true);
+  assert.ok(url.length <= 1800, String(url.length));
+  assert.match(decodeURIComponent(url), /body=palabra palabra/);
+  for (const mala of ['a@b.com&bcc=x@y.com', 'a@b.com?cc=x@y.com', 'no es correo', 'a@b.com\nbcc: x@y.com']) {
+    assert.throws(() => armarEnlaceDeGmail({ para: mala, asunto: 'x', cuerpo: 'y' }), /no es válida/, mala);
+  }
+});
+
+test('destinoDeCorreo: auto es Gmail en Windows y la app en lo demás; app y gmail se respetan', () => {
+  assert.equal(destinoDeCorreo('auto', 'win32'), 'gmail');
+  assert.equal(destinoDeCorreo(undefined, 'win32'), 'gmail');
+  assert.equal(destinoDeCorreo('auto', 'darwin'), 'app');
+  assert.equal(destinoDeCorreo(undefined, 'linux'), 'app');
+  assert.equal(destinoDeCorreo('gmail', 'darwin'), 'gmail');
+  assert.equal(destinoDeCorreo('app', 'win32'), 'app');
+  assert.equal(destinoDeCorreo('otra cosa', 'win32'), 'gmail');
+});
+
+const completo = { destinatario: 'juan arroba gmail punto com', asunto: 'Reunión del lunes', contenido: 'se mueve a las tres' };
+
+test('en Windows con "auto" abre Gmail con para, asunto y cuerpo codificados', async () => {
+  const c = correoCon({ partes: completo, extra: { plataforma: 'win32', correoAbrirCon: 'auto' } });
+  const resultado = await c.conversar();
+  assert.deepEqual(c.abiertos, []);
+  assert.equal(c.enlaces.length, 1);
+  const url = new URL(c.enlaces[0]);
+  assert.equal(url.origin + url.pathname, 'https://mail.google.com/mail/');
+  assert.equal(url.searchParams.get('view'), 'cm');
+  assert.equal(url.searchParams.get('to'), 'juan@gmail.com');
+  assert.equal(url.searchParams.get('su'), 'Reunión del lunes');
+  assert.match(url.searchParams.get('body'), /se mueve a las tres/);
+  assert.equal(resultado.frase, 'Listo, te abrí el correo para juan@gmail.com con el asunto «Reunión del lunes» en Gmail. Revísalo y pulsa Enviar.');
+});
+
+test('sin config.correo (undefined) también elige según el sistema', async () => {
+  const win = correoCon({ partes: completo, extra: { plataforma: 'win32', correoAbrirCon: undefined } });
+  await win.conversar();
+  assert.equal(win.enlaces.length, 1);
+  const mac = correoCon({ partes: completo, extra: { plataforma: 'darwin', correoAbrirCon: undefined } });
+  await mac.conversar();
+  assert.equal(mac.abiertos.length, 1);
+});
+
+test('en Mac con "auto" usa mailto y la app de correo', async () => {
+  const c = correoCon({ partes: completo, extra: { plataforma: 'darwin', correoAbrirCon: 'auto' } });
+  const resultado = await c.conversar();
+  assert.deepEqual(c.enlaces, []);
+  assert.equal(datosDe(c.abiertos[0]).para, 'juan@gmail.com');
+  assert.match(resultado.frase, /Revísalo en tu app de correo y envíalo desde ahí\.$/);
+});
+
+test('"gmail" forzado en Mac abre Gmail y "app" forzado en Windows usa mailto', async () => {
+  const mac = correoCon({ partes: completo, extra: { plataforma: 'darwin', correoAbrirCon: 'gmail' } });
+  await mac.conversar();
+  assert.equal(mac.enlaces.length, 1);
+  assert.deepEqual(mac.abiertos, []);
+  const win = correoCon({ partes: completo, extra: { plataforma: 'win32', correoAbrirCon: 'app' } });
+  await win.conversar();
+  assert.equal(win.abiertos.length, 1);
+  assert.deepEqual(win.enlaces, []);
+});
+
+test('en Gmail el cuerpo largo se recorta y sin destinatario se avisa igual', async () => {
+  const c = correoCon({
+    partes: { asunto: 'Hola', contenido: 'x' },
+    contactos: {},
+    borrador: { destinatario: '', asunto: 'Hola', cuerpo: 'palabra '.repeat(600) },
+    extra: { plataforma: 'win32' },
+  });
+  const resultado = await c.conversar('Juan', 'Pedro');
+  assert.ok(c.enlaces[0].length <= 1800);
+  assert.match(resultado.frase, /sin destinatario/);
+  assert.match(resultado.frase, /Lo dejé sin destinatario; complétalo en el correo\./);
+  assert.match(resultado.frase, /quedó recortado\.$/);
+  assert.equal(new URL(c.enlaces[0]).searchParams.get('to'), '');
 });

@@ -21,12 +21,13 @@ const {
   estaDentroDeVerdad,
   exigirDentroDeVerdad,
   FUERA_DE_CARPETAS,
+  sinAdornos,
 } = require('./archivos');
-const { normalizarDireccion, esDireccionValida, buscarContacto, armarMailto, leerBorrador, leerPartes, limpiarDestinatario, limpiarAsunto } = require('./correo');
+const { normalizarDireccion, esDireccionValida, buscarContacto, armarMailto, armarEnlaceDeGmail, destinoDeCorreo, leerBorrador, leerPartes, limpiarDestinatario, limpiarAsunto } = require('./correo');
 const { documentoWord } = require('./docx');
 const { leerRespuesta } = require('./codigo');
 const { glbDe, fotoValida, BYTES_MAXIMOS_DE_FOTO } = require('./maqueta');
-const { motivoNoDisponible, esEjecutable, abrir, abrirComoTexto, abrirEnNavegador, abrirCorreo } = require('./sistema');
+const { motivoNoDisponible, esEjecutable, abrir, abrirComoTexto, abrirEnNavegador, abrirCorreo, rutaDeWindows } = require('./sistema');
 
 const correr = promisify(execFile);
 
@@ -63,24 +64,181 @@ function esAplicacionInstalada(ruta) {
 const hecho = (frase) => ({ hecho: true, frase });
 const fallo = (frase) => ({ hecho: false, frase });
 
-async function abrirAplicacion({ texto }, { plataforma }) {
-  const motivo = motivoNoDisponible('aplicaciones', plataforma);
-  if (motivo) return fallo(motivo);
+// Abrir aplicaciones en Windows. Solo se abre lo que está en el menú Inicio, en
+// el escritorio o en la lista de aplicaciones de la Tienda: lo que dice el
+// modelo nunca se convierte en una ruta ni en un comando.
+const ALIAS_WINDOWS = {
+  'bloc de notas': ['notepad'],
+  'calculadora': ['calculator', 'calc'],
+  'explorador': ['file explorer', 'explorer'],
+  'explorador de archivos': ['file explorer', 'explorer'],
+  'configuracion': ['ms-settings:'],
+  'ajustes': ['ms-settings:'],
+  'panel de control': ['control panel', 'control'],
+  'pintura': ['paint', 'mspaint'],
+  'paint': ['paint', 'mspaint'],
+  'recortes': ['snipping tool', 'snippingtool'],
+  'administrador de tareas': ['task manager', 'taskmgr'],
+  'terminal': ['windows terminal', 'powershell', 'cmd'],
+  'consola': ['cmd', 'powershell', 'windows terminal'],
+  'navegador': ['chrome', 'edge', 'brave', 'firefox'],
+  'word': ['winword', 'word'],
+  'excel': ['excel'],
+  'powerpoint': ['powerpnt', 'powerpoint'],
+};
+
+// Lo único que se abre como protocolo; todo lo demás debe ser un acceso o una
+// aplicación de la Tienda.
+const PROTOCOLOS_WINDOWS = ['ms-settings:'];
+
+const GMAIL = 'https://mail.google.com/';
+const NIVELES_DE_ACCESOS = 3;
+const ENTRADAS_MAXIMAS = 3000;
+const SEGUNDOS_DE_TIENDA = 10;
+const APPID_PROHIBIDO = /["'`&|<>^%\p{Cc}]/u;
+
+function carpetasDeAccesosWindows(entorno = process.env) {
+  return [
+    entorno.ProgramData && path.win32.join(entorno.ProgramData, 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+    entorno.APPDATA && path.win32.join(entorno.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+    entorno.USERPROFILE && path.win32.join(entorno.USERPROFILE, 'Desktop'),
+    entorno.PUBLIC && path.win32.join(entorno.PUBLIC, 'Desktop'),
+  ].filter(Boolean);
+}
+
+// Lo que se va a abrir debe ser un .lnk o .url que esté de verdad dentro de una
+// de las carpetas de accesos, sin importar cómo se haya armado la ruta.
+function esAccesoPermitido(ruta, carpetas) {
+  if (typeof ruta !== 'string' || !['.lnk', '.url'].includes(path.win32.extname(ruta).toLowerCase())) return false;
+  return carpetas.some((carpeta) => {
+    const relativa = path.win32.relative(carpeta, ruta);
+    return relativa !== '' && !relativa.startsWith('..') && !path.win32.isAbsolute(relativa);
+  });
+}
+
+// Recorre la carpeta sin seguir enlaces simbólicos. `cuenta` se comparte entre
+// carpetas para que el total de entradas leídas no pase de ENTRADAS_MAXIMAS.
+async function listarAccesosDirectos(carpeta, { leerCarpeta = (ruta) => fs.readdir(ruta, { withFileTypes: true }), cuenta = { entradas: 0 }, nivel = 0 } = {}) {
+  if (nivel > NIVELES_DE_ACCESOS || cuenta.entradas >= ENTRADAS_MAXIMAS) return [];
+  let entradas;
+  try {
+    entradas = await leerCarpeta(carpeta);
+  } catch {
+    return [];
+  }
+  const encontrados = [];
+  for (const entrada of entradas) {
+    if (cuenta.entradas >= ENTRADAS_MAXIMAS) break;
+    cuenta.entradas += 1;
+    if (entrada.name.startsWith('.') || entrada.isSymbolicLink()) continue;
+    const ruta = path.win32.join(carpeta, entrada.name);
+    if (entrada.isDirectory()) {
+      encontrados.push(...(await listarAccesosDirectos(ruta, { leerCarpeta, cuenta, nivel: nivel + 1 })));
+    } else if (entrada.isFile() && ['.lnk', '.url'].includes(path.win32.extname(entrada.name).toLowerCase())) {
+      encontrados.push(ruta);
+    }
+  }
+  return encontrados;
+}
+
+function appIdValido(appId) {
+  return typeof appId === 'string' && appId.length >= 1 && appId.length <= 260 && !APPID_PROHIBIDO.test(appId);
+}
+
+// El mejor candidato para un término: el nombre exacto, y si no, el más corto.
+// "Desinstalar X" nunca cuenta.
+function mejorCoincidencia(candidatos, termino) {
+  return candidatos
+    .filter(({ nombre }) => !nombre.startsWith('desinstalar') && !nombre.startsWith('uninstall'))
+    .filter(({ nombre }) => nombre === termino || nombre.includes(termino))
+    .sort((a, b) => (a.nombre === termino ? -1 : b.nombre === termino ? 1 : a.nombre.length - b.nombre.length))[0];
+}
+
+async function listarAppsDeLaTienda({ entorno, ejecutar }) {
+  try {
+    const powershell = rutaDeWindows(['System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'], entorno);
+    const { stdout } = await ejecutar(powershell, ['-NoProfile', '-NonInteractive', '-Command', 'Get-StartApps | ConvertTo-Json -Compress'], {
+      timeout: SEGUNDOS_DE_TIENDA * 1000,
+      windowsHide: true,
+    });
+    const lista = JSON.parse(stdout || '[]');
+    return (Array.isArray(lista) ? lista : [lista])
+      .filter((app) => typeof app?.Name === 'string' && app.AppID !== undefined)
+      .map((app) => ({ nombre: sinAdornos(app.Name), appId: app.AppID }));
+  } catch {
+    return [];
+  }
+}
+
+// Todo se inyecta para probarlo desde otro sistema: el entorno (variables),
+// cómo leer carpetas, cómo ejecutar programas y cómo abrir un acceso.
+async function abrirAplicacionEnWindows(texto, { entorno = process.env, leerCarpeta, ejecutar = correr, abrirAcceso } = {}) {
+  const buscado = sinAdornos(texto);
+  const listo = hecho(`Listo, abrí ${texto}.`);
+  const terminos = [buscado, ...(ALIAS_WINDOWS[buscado] ?? [])].map(sinAdornos);
+
+  const protocolo = terminos.find((termino) => PROTOCOLOS_WINDOWS.includes(termino));
+  if (protocolo) {
+    await ejecutar(rutaDeWindows(['explorer.exe'], entorno), [protocolo]);
+    return listo;
+  }
+
+  const carpetas = carpetasDeAccesosWindows(entorno);
+  const cuenta = { entradas: 0 };
+  const accesos = [];
+  for (const carpeta of carpetas) accesos.push(...(await listarAccesosDirectos(carpeta, { leerCarpeta, cuenta })));
+  const candidatosDeAccesos = accesos
+    .filter((ruta) => esAccesoPermitido(ruta, carpetas))
+    .map((ruta) => ({ ruta, nombre: sinAdornos(path.win32.parse(ruta).name) }));
+  for (const termino of terminos) {
+    const acceso = mejorCoincidencia(candidatosDeAccesos, termino);
+    if (acceso) {
+      await abrirAcceso(acceso.ruta);
+      return listo;
+    }
+  }
+
+  const apps = await listarAppsDeLaTienda({ entorno, ejecutar });
+  for (const termino of terminos) {
+    const app = mejorCoincidencia(apps, termino);
+    if (app && appIdValido(app.appId)) {
+      await ejecutar(rutaDeWindows(['explorer.exe'], entorno), [`shell:AppsFolder\\${app.appId}`]);
+      return listo;
+    }
+  }
+  return fallo(`No encontré ninguna aplicación llamada ${texto}.`);
+}
+
+async function abrirAplicacion({ texto }, { plataforma, abrirRuta, abrirEnlace, ejecutar = correr }) {
   // El nombre lo escribe el modelo a partir de lo que oyó. Sin barras no puede
   // ser la ruta de un programa cualquiera, y sin guion inicial no puede pasar
   // por una opción de `open`.
   if (!NOMBRE_DE_APLICACION.test(texto)) return fallo('Ese no parece el nombre de una aplicación.');
+  const pedida = sinAdornos(texto);
+  if (pedida === 'gmail') {
+    await abrirEnlace(GMAIL);
+    return hecho('Listo, abrí Gmail.');
+  }
+  if (pedida === 'correo' && plataforma === 'win32') {
+    await abrirEnlace(GMAIL);
+    return hecho('Listo, abrí tu correo en Gmail.');
+  }
+  if (plataforma === 'win32') {
+    return abrirAplicacionEnWindows(texto, { ejecutar, abrirAcceso: (ruta) => abrirRuta(ruta, { permitirEjecutable: true }) });
+  }
+  // En Mac "correo" es la app Mail; el nombre del paquete no se traduce.
+  if (pedida === 'correo') texto = 'Mail';
   try {
-    await correr(OPEN, ['-a', texto]);
+    await ejecutar(OPEN, ['-a', texto]);
   } catch {
     // `open -a` busca por el nombre del paquete, que suele estar en inglés
     // ("Calculator"). Spotlight sí conoce el nombre traducido que ve el usuario.
     const consulta = `kMDItemContentType == "com.apple.application-bundle" && kMDItemDisplayName == "*${texto}*"cd`;
     const dondeBuscar = carpetasDeAplicaciones().filter(existsSync).flatMap((carpeta) => ['-onlyin', carpeta]);
-    const { stdout } = await correr(MDFIND, [...dondeBuscar, consulta]);
+    const { stdout } = await ejecutar(MDFIND, [...dondeBuscar, consulta]);
     const [app] = stdout.split('\n').filter(esAplicacionInstalada).sort((a, b) => a.length - b.length);
     if (!app) return fallo(`No encontré ninguna aplicación llamada ${texto}.`);
-    await correr(OPEN, [app]);
+    await ejecutar(OPEN, [app]);
   }
   return hecho(`Listo, abrí ${texto}.`);
 }
@@ -428,10 +586,10 @@ function resolverDestinatario(dicho, contactos) {
 }
 
 // Pregunta a quién va, el asunto y el contenido (solo lo que el usuario no dijo
-// ya), prepara el borrador y lo abre en la app de correo. Nube nunca envía.
+// ya), prepara el borrador y lo abre en la app de correo o en Gmail. Nube nunca envía.
 // El estado de las preguntas encadenadas vive en este cierre.
 async function escribirCorreo({ texto }, entorno) {
-  const { esperar, redactarCorreo, extraerPartesDeCorreo, contactosDeCorreo, abrirCorreo: abrirBorrador } = entorno;
+  const { esperar, redactarCorreo, extraerPartesDeCorreo, contactosDeCorreo, abrirCorreo: abrirBorrador, correoAbrirCon, plataforma, abrirEnlace } = entorno;
   const dicho = leerPartes(await extraerPartesDeCorreo(texto ?? ''));
   const estado = {
     para: '',
@@ -498,11 +656,15 @@ async function escribirCorreo({ texto }, entorno) {
     if (!borrador) return fallo('No me salió el correo. Pídemelo con otras palabras.');
 
     const asunto = estado.asunto || borrador.asunto.replace(/\s+/g, ' ').trim();
-    const { url, recortado } = armarMailto({ para: estado.para, asunto, cuerpo: borrador.cuerpo });
-    await abrirBorrador(url);
+    const enGmail = destinoDeCorreo(correoAbrirCon, plataforma) === 'gmail';
+    const datos = { para: estado.para, asunto, cuerpo: borrador.cuerpo };
+    const { url, recortado } = enGmail ? armarEnlaceDeGmail(datos) : armarMailto(datos);
+    if (enGmail) await abrirEnlace(url);
+    else await abrirBorrador(url);
 
     const quien = estado.para ? `para ${estado.nombre || estado.para}` : 'sin destinatario';
-    const partes = [`Listo, te abrí el correo ${quien} con el asunto «${asunto}». Revísalo en tu app de correo y envíalo desde ahí.`];
+    const aviso = enGmail ? 'en Gmail. Revísalo y pulsa Enviar.' : '. Revísalo en tu app de correo y envíalo desde ahí.';
+    const partes = [`Listo, te abrí el correo ${quien} con el asunto «${asunto}»${enGmail ? ' ' : ''}${aviso}`];
     if (estado.sinDestinatario) partes.push('Lo dejé sin destinatario; complétalo en el correo.');
     if (recortado) partes.push('El mensaje era muy largo y quedó recortado.');
     return hecho(partes.join(' '));
@@ -586,10 +748,11 @@ async function ejecutarOrden(orden, entorno = {}) {
     abrirRuta: (ruta, opciones) => abrir(ruta, { plataforma, ...opciones }),
     mostrarComoTexto: (ruta) => abrirComoTexto(ruta, { plataforma }),
     abrirCorreo: (url) => abrirCorreo(url, { plataforma }),
+    abrirEnlace: (url) => abrirEnNavegador(url, { plataforma }),
     ...entorno,
     plataforma,
   };
   return protegido(await intentar(() => ACCIONES[orden.accion](orden, completo), plataforma), plataforma);
 }
 
-module.exports = { ejecutarOrden, esAplicacionInstalada };
+module.exports = { ejecutarOrden, esAplicacionInstalada, abrirAplicacionEnWindows, esAccesoPermitido };

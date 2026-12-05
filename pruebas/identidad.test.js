@@ -15,9 +15,10 @@ const {
 
 const base = { nombre: 'Nube', usuario: 'Andrés', personalidad: 'alegre y curiosa', plataforma: 'darwin', ahora: 'viernes' };
 
-test('capacidades: Windows no incluye imágenes, aplicaciones ni volumen; macOS sí', () => {
+test('capacidades: Windows incluye aplicaciones pero no imágenes ni volumen; macOS todo', () => {
   const win = capacidades('win32').join(' | ');
-  assert.doesNotMatch(win, /imágenes|aplicaciones|volumen/);
+  assert.match(win, /abrir aplicaciones/);
+  assert.doesNotMatch(win, /imágenes|volumen/);
   const mac = capacidades('darwin').join(' | ');
   assert.match(mac, /abrir aplicaciones/);
   assert.match(mac, /crear imágenes/);
@@ -31,7 +32,8 @@ test('armarInstrucciones no empieza con "Eres" y dice el nombre en primera perso
   assert.match(texto, /nunca le digas «eres Nube»/);
   assert.match(texto, /El usuario se llama Andrés/);
   assert.match(texto, /crear imágenes/);
-  assert.doesNotMatch(armarInstrucciones({ ...base, plataforma: 'win32' }), /crear imágenes|abrir aplicaciones|cambiar el volumen/);
+  assert.doesNotMatch(armarInstrucciones({ ...base, plataforma: 'win32' }), /crear imágenes|cambiar el volumen/);
+  assert.match(armarInstrucciones({ ...base, plataforma: 'win32' }), /abrir aplicaciones/);
   assert.doesNotMatch(armarInstrucciones({ ...base, usuario: '' }), /El usuario se llama/);
 });
 
@@ -61,7 +63,8 @@ test('armarPresentacion según usuario, huella y texto propio', () => {
 
   const sinUsuario = armarPresentacion({ nombre: 'Nube', plataforma: 'win32', frase: 'nube', hayHuella: false });
   assert.match(sinUsuario, /^¡Hola! Soy Nube/);
-  assert.doesNotMatch(sinUsuario, /también|imágenes|volumen/);
+  assert.match(sinUsuario, /; también abro aplicaciones\./);
+  assert.doesNotMatch(sinUsuario, /imágenes|volumen/);
   assert.match(sinUsuario, /Antes, toca el botón «Mi voz»/);
 
   assert.equal(armarPresentacion({ nombre: 'Nube', personalizada: 'Hola, soy yo.', hayHuella: false }), 'Hola, soy yo.');

@@ -1,7 +1,8 @@
 const { sinAdornos } = require('./archivos');
 
-// Nube solo prepara borradores: la URL mailto: abre la aplicación de correo y
-// quien envía es el usuario. Todo aquí es puro, para poder probarlo.
+// Nube solo prepara borradores: una URL mailto: abre la aplicación de correo, o
+// una de Gmail abre la página de redactar, y quien envía es el usuario. Todo
+// aquí es puro, para poder probarlo.
 
 // Windows corta los mailto: más largos que esto.
 const LARGO_MAXIMO_DE_URL = 1800;
@@ -69,23 +70,42 @@ function buscarContacto(nombre, contactos = {}) {
   return null;
 }
 
-// Devuelve { url, recortado }. `para` puede ir vacío: el borrador queda sin
-// destinatario. El cuerpo se recorta si la URL no cabe.
-function armarMailto({ para = '', asunto = '', cuerpo = '' }) {
+// Arma la URL con `armar(tema, cuerpo)` y recorta el cuerpo hasta que quepa.
+// Devuelve { url, recortado }.
+function ajustarAlLargo({ para, asunto, cuerpo }, armar) {
   if (para !== '' && !esDireccionValida(para)) throw new Error('la dirección de correo no es válida');
   const tema = asunto.replace(/\s+/g, ' ').trim().slice(0, LARGO_MAXIMO_DE_ASUNTO);
-  const armar = (texto) => `mailto:${para}?subject=${encodeURIComponent(tema)}&body=${encodeURIComponent(texto)}`;
 
   let texto = cuerpo.trim();
-  let url = armar(texto);
+  let url = armar(tema, texto);
   const recortado = url.length > LARGO_MAXIMO_DE_URL;
   while (url.length > LARGO_MAXIMO_DE_URL && texto) {
     const corte = texto.slice(0, Math.floor(texto.length * 0.9));
     const espacio = corte.lastIndexOf(' ');
     texto = (espacio > corte.length / 2 ? corte.slice(0, espacio) : corte).trimEnd();
-    url = armar(texto);
+    url = armar(tema, texto);
   }
   return { url, recortado };
+}
+
+// `para` puede ir vacío: el borrador queda sin destinatario.
+function armarMailto({ para = '', asunto = '', cuerpo = '' }) {
+  return ajustarAlLargo({ para, asunto, cuerpo }, (tema, texto) => `mailto:${para}?subject=${encodeURIComponent(tema)}&body=${encodeURIComponent(texto)}`);
+}
+
+// Lo mismo para la página de redactar de Gmail, que se abre en el navegador.
+function armarEnlaceDeGmail({ para = '', asunto = '', cuerpo = '' }) {
+  return ajustarAlLargo(
+    { para, asunto, cuerpo },
+    (tema, texto) => `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(para)}&su=${encodeURIComponent(tema)}&body=${encodeURIComponent(texto)}`,
+  );
+}
+
+// "auto" elige Gmail en Windows, donde casi nadie tiene una app de correo
+// configurada, y la app del sistema en lo demás.
+function destinoDeCorreo(abrirCon, plataforma = process.platform) {
+  if (abrirCon === 'app' || abrirCon === 'gmail') return abrirCon;
+  return plataforma === 'win32' ? 'gmail' : 'app';
 }
 
 // Lee las partes dichas por el usuario; siempre devuelve las tres, vacías si faltan.
@@ -144,4 +164,4 @@ function leerBorrador(salida) {
   return resultado.cuerpo ? resultado : null;
 }
 
-module.exports = { ESQUEMA_DE_BORRADOR, ESQUEMA_DE_PARTES, leerPartes, limpiarDestinatario, limpiarAsunto, normalizarDireccion, esDireccionValida, buscarContacto, armarMailto, leerBorrador };
+module.exports = { ESQUEMA_DE_BORRADOR, ESQUEMA_DE_PARTES, leerPartes, limpiarDestinatario, limpiarAsunto, normalizarDireccion, esDireccionValida, buscarContacto, armarMailto, armarEnlaceDeGmail, destinoDeCorreo, leerBorrador };

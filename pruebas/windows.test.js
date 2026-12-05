@@ -113,13 +113,13 @@ test('el código se abre en el Bloc de notas por su ruta completa, y solo se abr
   }
 });
 
-test('en Windows imágenes, aplicaciones y volumen responden que todavía no están', async () => {
+test('en Windows imágenes y volumen responden que todavía no están; las aplicaciones sí existen', async () => {
+  assert.equal(sistema.disponible('aplicaciones', 'win32'), true);
   assert.equal(sistema.disponible('imagenes', 'win32'), false);
   assert.equal(sistema.disponible('imagenes', 'darwin'), true);
   assert.equal(sistema.motivoNoDisponible('imagenes', 'darwin'), null);
   const pedir = (orden) => ejecutarOrden({ lugar: 'escritorio', volumen: 'subir', texto: 'Calculadora', ...orden }, { plataforma: 'win32', dibujanteDisponible: async () => assert.fail('no debe consultar a Draw Things') });
   assert.deepEqual(await pedir({ accion: 'crear_imagen' }), { hecho: false, frase: 'Crear imágenes por ahora solo funciona en Mac, con Draw Things.' });
-  assert.deepEqual(await pedir({ accion: 'abrir_aplicacion' }), { hecho: false, frase: 'Abrir aplicaciones todavía no funciona en Windows.' });
   assert.deepEqual(await pedir({ accion: 'ajustar_volumen' }), { hecho: false, frase: 'Cambiar el volumen todavía no funciona en Windows.' });
 });
 
@@ -387,4 +387,158 @@ test('.gitattributes fija LF para .sh y .command, y CRLF para .cmd y .ps1', () =
     assert.ok(linea, `${patron} está en .gitattributes`);
     assert.match(linea, new RegExp(`\\beol=${eol}\\b`));
   }
+});
+
+// Abrir aplicaciones en Windows, con variables de entorno y carpetas simuladas.
+const { abrirAplicacionEnWindows, esAccesoPermitido } = require('../src/main/acciones');
+
+const MENU = 'C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs';
+const entornoDeApps = { ProgramData: 'C:\\ProgramData', APPDATA: 'C:\\Users\\Ana\\AppData\\Roaming', USERPROFILE: 'C:\\Users\\Ana', PUBLIC: 'C:\\Users\\Public', SystemRoot: 'C:\\Windows' };
+
+const archivo = (name) => ({ name, isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false });
+const carpeta = (name) => ({ name, isFile: () => false, isDirectory: () => true, isSymbolicLink: () => false });
+
+// `arbol` asigna a cada carpeta sus entradas; las que no están no existen.
+function appsCon({ arbol = {}, tienda = [] } = {}) {
+  const abiertos = [];
+  const ejecutados = [];
+  const opciones = {
+    entorno: entornoDeApps,
+    leerCarpeta: async (ruta) => {
+      if (!(ruta in arbol)) throw Object.assign(new Error('no existe'), { code: 'ENOENT' });
+      return arbol[ruta];
+    },
+    ejecutar: async (programa, args, extra) => {
+      ejecutados.push([programa, args, extra]);
+      if (/powershell/i.test(programa)) return { stdout: JSON.stringify(tienda) };
+      return { stdout: '' };
+    },
+    abrirAcceso: async (ruta) => abiertos.push(ruta),
+  };
+  return { opciones, abiertos, ejecutados };
+}
+
+test('Windows: encuentra un .lnk en el menú Inicio, incluso en una subcarpeta', async () => {
+  const { opciones, abiertos } = appsCon({ arbol: { [MENU]: [carpeta('Office'), archivo('Léeme.txt')], [`${MENU}\\Office`]: [archivo('Word.lnk')] } });
+  const resultado = await abrirAplicacionEnWindows('word', opciones);
+  assert.deepEqual(resultado, { hecho: true, frase: 'Listo, abrí word.' });
+  assert.deepEqual(abiertos, [`${MENU}\\Office\\Word.lnk`]);
+});
+
+test('Windows: prefiere la coincidencia exacta y, si no, el nombre más corto', async () => {
+  const arbol = { [MENU]: [archivo('Notepad++ Portable Edition.lnk'), archivo('Notepad.lnk'), archivo('Notepad++.lnk')] };
+  const a = appsCon({ arbol });
+  await abrirAplicacionEnWindows('Notepad', a.opciones);
+  assert.deepEqual(a.abiertos, [`${MENU}\\Notepad.lnk`]);
+  const b = appsCon({ arbol: { [MENU]: [archivo('Notepad++ Portable Edition.lnk'), archivo('Notepad++.lnk')] } });
+  await abrirAplicacionEnWindows('notepad', b.opciones);
+  assert.deepEqual(b.abiertos, [`${MENU}\\Notepad++.lnk`]);
+});
+
+test('Windows: ignora los accesos de desinstalar', async () => {
+  const { opciones, abiertos } = appsCon({ arbol: { [MENU]: [archivo('Desinstalar Zoom.lnk'), archivo('Uninstall Zoom.lnk')] } });
+  const resultado = await abrirAplicacionEnWindows('zoom', opciones);
+  assert.equal(resultado.hecho, false);
+  assert.deepEqual(abiertos, []);
+});
+
+test('Windows: usa el alias de la calculadora', async () => {
+  const { opciones, abiertos } = appsCon({ arbol: { [MENU]: [archivo('Calculator.lnk')] } });
+  assert.equal((await abrirAplicacionEnWindows('Calculadora', opciones)).hecho, true);
+  assert.deepEqual(abiertos, [`${MENU}\\Calculator.lnk`]);
+});
+
+test('Windows: abre una app de la Tienda con un AppID válido, por ruta completa y con límite de tiempo', async () => {
+  const id = 'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App';
+  const { opciones, abiertos, ejecutados } = appsCon({ tienda: [{ Name: 'Calculadora', AppID: id }] });
+  assert.equal((await abrirAplicacionEnWindows('calculadora', opciones)).hecho, true);
+  assert.deepEqual(abiertos, []);
+  const [consulta, apertura] = ejecutados;
+  assert.equal(consulta[0], 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
+  assert.deepEqual(consulta[1], ['-NoProfile', '-NonInteractive', '-Command', 'Get-StartApps | ConvertTo-Json -Compress']);
+  assert.deepEqual(consulta[2], { timeout: 10000, windowsHide: true });
+  assert.deepEqual(apertura, ['C:\\Windows\\explorer.exe', [`shell:AppsFolder\\${id}`], undefined]);
+});
+
+test('Windows: rechaza un AppID con comillas, &, otros símbolos o demasiado largo', async () => {
+  for (const id of ['App" /c calc', "App' x", 'a&calc', 'a|b', 'a<b', 'a>b', 'a^b', '100%', 'a\nb', '', 'x'.repeat(261)]) {
+    const { opciones, ejecutados } = appsCon({ tienda: [{ Name: 'Truco', AppID: id }] });
+    const resultado = await abrirAplicacionEnWindows('truco', opciones);
+    assert.equal(resultado.hecho, false, JSON.stringify(id));
+    assert.equal(ejecutados.length, 1, 'solo la consulta, nunca explorer.exe');
+  }
+  const { opciones, ejecutados } = appsCon({ tienda: [{ Name: 'Largo', AppID: 'x'.repeat(260) }] });
+  assert.equal((await abrirAplicacionEnWindows('largo', opciones)).hecho, true);
+  assert.equal(ejecutados.length, 2);
+});
+
+test('Windows: ms-settings: va por explorer.exe y no por cmd.exe', async () => {
+  for (const dicho of ['configuración', 'Ajustes']) {
+    const { opciones, ejecutados, abiertos } = appsCon();
+    assert.equal((await abrirAplicacionEnWindows(dicho, opciones)).hecho, true);
+    assert.deepEqual(ejecutados, [['C:\\Windows\\explorer.exe', ['ms-settings:'], undefined]]);
+    assert.deepEqual(abiertos, []);
+  }
+});
+
+test('Windows: un nombre con barras o guion inicial se rechaza antes de buscar nada', async () => {
+  const llamadas = [];
+  const entorno = { plataforma: 'win32', abrirRuta: async (...a) => llamadas.push(a) };
+  for (const texto of ['C:\\Windows\\System32\\cmd.exe', '..\\Trampa', 'a/b', '-Embedding', 'x; calc']) {
+    assert.deepEqual(await ejecutarOrden({ accion: 'abrir_aplicacion', texto, lugar: 'escritorio' }, entorno), { hecho: false, frase: 'Ese no parece el nombre de una aplicación.' }, texto);
+  }
+  assert.deepEqual(llamadas, []);
+});
+
+test('Windows: no abre nada que quede fuera de las carpetas de accesos ni que no sea .lnk o .url', async () => {
+  const carpetas = [MENU, 'C:\\Users\\Ana\\Desktop'];
+  assert.equal(esAccesoPermitido(`${MENU}\\Office\\Word.lnk`, carpetas), true);
+  assert.equal(esAccesoPermitido('C:\\Users\\Ana\\Desktop\\Juego.URL', carpetas), true);
+  assert.equal(esAccesoPermitido('C:\\Users\\Ana\\Downloads\\Word.lnk', carpetas), false);
+  assert.equal(esAccesoPermitido(`${MENU}\\..\\..\\Word.lnk`, carpetas), false);
+  assert.equal(esAccesoPermitido(`${MENU}2\\Word.lnk`, carpetas), false);
+  assert.equal(esAccesoPermitido('D:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Word.lnk', carpetas), false);
+  assert.equal(esAccesoPermitido(`${MENU}\\Word.exe`, carpetas), false);
+  assert.equal(esAccesoPermitido(MENU, carpetas), false);
+
+  // Un nombre de entrada que intenta salirse de la carpeta no se abre.
+  const { opciones, abiertos } = appsCon({ arbol: { [MENU]: [archivo('..\\..\\..\\..\\Users\\Ana\\Downloads\\Trampa.lnk')] } });
+  assert.equal((await abrirAplicacionEnWindows('trampa', opciones)).hecho, false);
+  assert.deepEqual(abiertos, []);
+});
+
+test('Windows: no sigue enlaces simbólicos, baja hasta 3 niveles y lee como mucho 3000 entradas', async () => {
+  const enlace = { ...carpeta('Enlace'), isSymbolicLink: () => true };
+  const profundo = { [MENU]: [enlace, carpeta('a')], [`${MENU}\\a`]: [carpeta('b')], [`${MENU}\\a\\b`]: [carpeta('c')], [`${MENU}\\a\\b\\c`]: [carpeta('d'), archivo('Tres.lnk')], [`${MENU}\\a\\b\\c\\d`]: [archivo('Cuatro.lnk')], [`${MENU}\\Enlace`]: [archivo('Oculto.lnk')] };
+  const uno = appsCon({ arbol: profundo });
+  await abrirAplicacionEnWindows('tres', uno.opciones);
+  assert.deepEqual(uno.abiertos, [`${MENU}\\a\\b\\c\\Tres.lnk`]);
+  const dos = appsCon({ arbol: profundo });
+  assert.equal((await abrirAplicacionEnWindows('cuatro', dos.opciones)).hecho, false);
+  assert.equal((await abrirAplicacionEnWindows('oculto', dos.opciones)).hecho, false);
+
+  let leidas = 0;
+  const muchas = Array.from({ length: 5000 }, (_, i) => archivo(`Programa ${i}.lnk`));
+  const tope = appsCon();
+  tope.opciones.leerCarpeta = async () => { leidas += 1; return muchas; };
+  await abrirAplicacionEnWindows('programa 4999', tope.opciones);
+  assert.deepEqual(tope.abiertos, [], 'la entrada 4999 queda más allá del tope');
+  assert.equal(leidas, 1, 'con el tope alcanzado no se leen más carpetas');
+});
+
+test('gmail abre la web en cualquier sistema; correo es Gmail en Windows y la app Mail en Mac', async () => {
+  const enlaces = [];
+  const ejecutados = [];
+  const entornoDe = (plataforma) => ({ plataforma, abrirEnlace: async (url) => enlaces.push(url), ejecutar: async (...a) => ejecutados.push(a), abrirRuta: async () => assert.fail('no es un acceso') });
+  const pedir = (texto, plataforma) => ejecutarOrden({ accion: 'abrir_aplicacion', texto, lugar: 'escritorio' }, entornoDe(plataforma));
+
+  assert.equal((await pedir('Gmail', 'win32')).hecho, true);
+  assert.equal((await pedir('correo', 'win32')).hecho, true);
+  assert.equal((await pedir('gmail', 'darwin')).hecho, true);
+  assert.deepEqual(enlaces, ['https://mail.google.com/', 'https://mail.google.com/', 'https://mail.google.com/']);
+  assert.deepEqual(ejecutados, []);
+
+  assert.equal((await pedir('correo', 'darwin')).hecho, true);
+  assert.deepEqual(ejecutados, [['/usr/bin/open', ['-a', 'Mail']]]);
+  assert.equal(enlaces.length, 3);
 });

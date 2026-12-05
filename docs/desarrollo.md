@@ -58,7 +58,7 @@ $env:ASISTENTE_TIEMPOS=1; npm start
 
 ## Cómo funciona por dentro
 
-El recorrido de una frase está en [`uso.md`](uso.md#cómo-funciona). Lo que cambia según el sistema está en `src/main/sistema.js` (abrir archivos, enlaces y el editor de texto, y qué funciones existen), `src/main/tts.js` (`say` o System.Speech) y `src/main/archivos.js` (carpetas y lectores de documentos). Las dependencias del sistema (plataforma, ejecutar programas, Electron) se pueden inyectar, por eso se prueban sin abrir la app.
+El recorrido de una frase está en [`uso.md`](uso.md#cómo-funciona). Lo que cambia según el sistema está en `src/main/sistema.js` (abrir archivos, enlaces y el editor de texto, y qué funciones existen), `src/main/tts.js` (`say` o System.Speech) y `src/main/archivos.js` (carpetas y lectores de documentos). Las dependencias del sistema (plataforma, ejecutar programas, Electron) se pueden inyectar, por eso se prueban sin abrir la app. Dentro de `acciones.js`, `abrirAplicacionEnWindows` (accesos del menú Inicio, apps de la Tienda y alias) y `escribirCorreo` reciben sus dependencias por parámetros (entorno, lectura de carpetas, ejecución de programas, apertura de accesos y de enlaces), así que `pruebas/windows.test.js` y `pruebas/correo.test.js` las prueban desde el Mac. `correo.js` arma el `mailto:` (`armarMailto`) y el enlace de Gmail (`armarEnlaceDeGmail`), y `destinoDeCorreo` elige entre los dos según `correo.abrirCon` y el sistema.
 
 Dos reglas que conviene mantener: los programas del sistema se llaman por su ruta completa y sin shell, y el texto que viene del micrófono o del modelo nunca se arma dentro de un comando (en Windows viaja por variables de entorno). El detalle está en [`SEGURIDAD.md`](../SEGURIDAD.md).
 

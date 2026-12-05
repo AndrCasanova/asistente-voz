@@ -108,10 +108,13 @@ Esto es lo que usa si no escribes nada:
 
 ## Correo y contactos
 
+`correo.abrirCon` elige dónde se abre el correo ya redactado: `"auto"` (por defecto) usa Gmail en el navegador predeterminado en Windows y la app Mail en Mac; `"app"` fuerza la aplicación de correo del sistema (`mailto:`) y `"gmail"` fuerza Gmail en el navegador. Si falta `correo` o `abrirCon`, se usa `"auto"`. En ningún caso Nube envía el correo.
+
 Si dices un nombre en vez de una dirección, Nube lo busca en `correo.contactos`:
 
 ```json
 "correo": {
+  "abrirCon": "auto",
   "contactos": { "mamá": "mama@ejemplo.com", "juan": "juan@gmail.com" }
 }
 ```

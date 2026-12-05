@@ -8,7 +8,7 @@ const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'asistente-'));
 for (const carpeta of ['Desktop', 'Documents', 'Downloads']) fs.mkdirSync(path.join(casa, carpeta));
 process.env.HOME = casa;
 
-const { pareceOrden, esAfirmacion, leerOrden } = require('../src/main/ordenes');
+const { pareceOrden, esAfirmacion, leerOrden, instrucciones } = require('../src/main/ordenes');
 const { ejecutarOrden } = require('../src/main/acciones');
 
 test('pareceOrden deja pasar las órdenes y no la conversación', () => {
@@ -122,4 +122,17 @@ test('leerOrden valida escribir_correo: el texto es opcional', () => {
   const dictado = 'a juan arroba gmail punto com diciendo que mañana llego tarde';
   assert.equal(leerOrden(JSON.stringify({ accion: 'escribir_correo', texto: dictado })).texto, dictado);
   assert.equal(leerOrden('{"accion":"escribir_correo"}').texto, '');
+});
+
+test('el prompt del intérprete cambia con el sistema y no agrega envío directo de correo', () => {
+  const mac = instrucciones('darwin');
+  const win = instrucciones('win32');
+  assert.match(mac, /asistente de escritorio en macOS/);
+  assert.match(mac, /abre Safari -> \{"accion":"abrir_aplicacion","texto":"Safari"\}/);
+  assert.doesNotMatch(mac, /Windows|Google Chrome/);
+  assert.match(win, /asistente de escritorio en Windows/);
+  assert.match(win, /abre Google Chrome -> \{"accion":"abrir_aplicacion","texto":"Google Chrome"\}/);
+  assert.doesNotMatch(win, /macOS|Safari/);
+  assert.doesNotMatch(win, /enviar_correo/);
+  assert.equal(instrucciones(), instrucciones(process.platform));
 });

@@ -60,16 +60,24 @@ function esquema() {
   };
 }
 
-function instrucciones() {
-  return `Eres el intérprete de órdenes de un asistente de escritorio en macOS. Lee lo que dijo el usuario y responde solo con un objeto JSON:
+// Lo que el modelo ve del sistema: el nombre y un ejemplo de aplicación que
+// suene natural allí.
+const SISTEMA_DEL_PROMPT = {
+  win32: { nombre: 'Windows', ejemplo: 'abre Google Chrome -> {"accion":"abrir_aplicacion","texto":"Google Chrome"}' },
+  darwin: { nombre: 'macOS', ejemplo: 'abre Safari -> {"accion":"abrir_aplicacion","texto":"Safari"}' },
+};
+
+function instrucciones(plataforma = process.platform) {
+  const sistema = SISTEMA_DEL_PROMPT[plataforma] ?? SISTEMA_DEL_PROMPT.darwin;
+  return `Eres el intérprete de órdenes de un asistente de escritorio en ${sistema.nombre}. Lee lo que dijo el usuario y responde solo con un objeto JSON:
 - "accion": abrir_aplicacion, crear_carpeta, abrir_carpeta, mover_a_papelera, buscar_en_internet, subir_volumen, bajar_volumen, quitar_sonido, poner_sonido, recordar, olvidar, leer_archivo, crear_documento, crear_imagen, escribir_codigo, crear_maqueta, ajustar_maqueta, mover_archivo, escribir_correo o ninguna.
 - "texto": solo si la acción lo necesita: el nombre de la aplicación, de la carpeta o del archivo, lo que hay que buscar, el dato que hay que recordar u olvidar, el tema del documento, lo que hay que programar con las palabras del usuario, la descripción de la imagen traducida al inglés, el nombre de la foto o la descripción del objeto para una maqueta 3D, el cambio que se pide a la maqueta, el nombre del archivo que hay que mover, o, en un correo, todo lo que el usuario dijo de él (a quién, el asunto, qué decirle), sin resumir; se omite si no dijo nada más.
 - "lugar": solo para carpetas y archivos, y solo si el usuario dice dónde: ${nombresDeLugares().join(', ')}. En mover_archivo es la carpeta donde está el archivo.
 - "destino": solo en mover_archivo, la carpeta a la que va el archivo: ${nombresDeLugares().join(', ')}. En las demás acciones se omite.
-Usa "ninguna" cuando el usuario conversa, pregunta algo o pide algo que no está en la lista, como contar o explicar. Las carpetas solo se crean cuando pide una carpeta, los documentos solo cuando pide un documento, un Word o un informe, escribir_codigo cuando pide un programa, un script, una función o una página web, crear_maqueta cuando pide una maqueta o un modelo 3D de una foto o de un objeto, ajustar_maqueta cuando pide cambiar la maqueta que acaba de hacer, mover_archivo cuando pide mover o pasar un archivo a otra carpeta, y escribir_correo cuando pide escribir, mandar o enviar un correo, un mail o un email: prepara un correo y lo abre en la app de correo para que el usuario lo envíe.
+Usa "ninguna" cuando el usuario conversa, pregunta algo o pide algo que no está en la lista, como contar o explicar. Las carpetas solo se crean cuando pide una carpeta, los documentos solo cuando pide un documento, un Word o un informe, escribir_codigo cuando pide un programa, un script, una función o una página web, crear_maqueta cuando pide una maqueta o un modelo 3D de una foto o de un objeto, ajustar_maqueta cuando pide cambiar la maqueta que acaba de hacer, mover_archivo cuando pide mover o pasar un archivo a otra carpeta, y escribir_correo cuando pide escribir, mandar o enviar un correo, un mail o un email: prepara un correo y lo abre listo para que el usuario lo revise y lo envíe.
 
 Ejemplos:
-abre Safari -> {"accion":"abrir_aplicacion","texto":"Safari"}
+${sistema.ejemplo}
 ábreme la calculadora por favor -> {"accion":"abrir_aplicacion","texto":"Calculadora"}
 crea una carpeta que se llame tareas en documentos -> {"accion":"crear_carpeta","texto":"Tareas","lugar":"documentos"}
 hazme una carpeta nueva llamada fotos del viaje -> {"accion":"crear_carpeta","texto":"Fotos del viaje"}
@@ -195,13 +203,13 @@ function leerOrden(salida) {
   return { accion: orden.accion, texto, lugar };
 }
 
-async function interpretar(dicho, llm, corte) {
+async function interpretar(dicho, llm, corte, plataforma = process.platform) {
   const mensajes = [
-    { role: 'system', content: instrucciones() },
+    { role: 'system', content: instrucciones(plataforma) },
     { role: 'user', content: dicho },
   ];
   // El correo se transcribe entero en "texto": necesita más espacio que una orden corta.
   return leerOrden(await pedirJSON(mensajes, esquema(), llm, corte, 150));
 }
 
-module.exports = { sinTildes, pareceOrden, esAfirmacion, esCancelacion, leerOrden, interpretar };
+module.exports = { instrucciones, sinTildes, pareceOrden, esAfirmacion, esCancelacion, leerOrden, interpretar };

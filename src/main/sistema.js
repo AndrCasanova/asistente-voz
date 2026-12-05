@@ -14,7 +14,6 @@ const OPEN = '/usr/bin/open';
 
 const NO_DISPONIBLE_EN_WINDOWS = {
   imagenes: 'Crear imágenes por ahora solo funciona en Mac, con Draw Things.',
-  aplicaciones: 'Abrir aplicaciones todavía no funciona en Windows.',
   volumen: 'Cambiar el volumen todavía no funciona en Windows.',
 };
 

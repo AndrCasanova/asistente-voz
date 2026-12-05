@@ -36,7 +36,7 @@ Mientras responde, el campo se desactiva; al terminar, el cursor vuelve a él pa
 
 | Se le puede pedir | Ejemplo | Sistema |
 |---|---|---|
-| Abrir una aplicación | "Oye Nube, abre Safari" | Solo Mac |
+| Abrir una aplicación | "Oye Nube, abre Safari" (en Windows, "abre Google Chrome") | Ambos |
 | Crear una carpeta | "crea una carpeta llamada Tareas en Documentos" | Ambos |
 | Abrir una carpeta | "abre la carpeta de Descargas" | Ambos |
 | Mover algo a la papelera | "borra la carpeta Pruebas del escritorio" | Ambos |
@@ -57,6 +57,10 @@ La primera vez que toque el escritorio, Documentos o Descargas, macOS pedirá pe
 
 Para agregar una acción: su función en `acciones.js`, su nombre en las listas de `ordenes.js` y un ejemplo en las instrucciones del intérprete.
 
+### Abrir aplicaciones
+
+En Mac, Nube abre la aplicación por su nombre, también el traducido ("Calculadora"). En Windows busca primero entre los accesos directos del menú Inicio y del escritorio, prefiere el nombre exacto e ignora los "Desinstalar ..."; si no hay un acceso, busca entre las aplicaciones de la Tienda. Entiende nombres en español como "bloc de notas", "calculadora", "configuración", "panel de control", "administrador de tareas" o "terminal". "Gmail" abre la web de Gmail en el navegador, y "correo" abre Gmail en Windows y la app Mail en Mac. Abrir una aplicación no pide confirmación, igual que en Mac.
+
 ## Mover archivos y escribir correos
 
 | Se le puede pedir | Ejemplo |
@@ -68,7 +72,7 @@ Mover pide confirmación. Busca cualquier tipo de archivo por nombre aproximado,
 
 ### Correo guiado
 
-Nube prepara el correo contigo y lo abre en tu aplicación de correo (con `mailto:`); **nunca lo envía**: lo revisas y lo envías tú desde ahí. Lo que ya dijiste en la orden no se vuelve a preguntar. Lo que falta, lo pregunta en este orden:
+Nube prepara el correo contigo y lo abre ya lleno; **nunca lo envía**: lo revisas y lo envías tú. En Mac se abre en la app Mail (con `mailto:`). En Windows se abre Gmail en tu navegador predeterminado, en la página de redactar, y pulsas Enviar allí; si no hay sesión iniciada, Gmail te la pide primero. Se puede cambiar con `correo.abrirCon` en [`configuracion.md`](configuracion.md#correo-y-contactos). Lo que ya dijiste en la orden no se vuelve a preguntar. Lo que falta, lo pregunta en este orden:
 
 1. **¿A quién va el correo?** Puedes decir una dirección ("juan arroba gmail punto com") o un nombre de `correo.contactos` ("a mi mamá"). Si no lo encuentra, te lo dice una vez más (`No tengo el correo de ...`); si tampoco entonces, abre el correo sin destinatario y te avisa para que lo completes allí.
 2. **¿Cuál es el asunto?** Si dices "sin asunto", "ninguno" o "no sé", Nube propone uno.

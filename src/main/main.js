@@ -530,6 +530,7 @@ const entorno = {
     );
   },
   contactosDeCorreo: config.correo?.contactos ?? {},
+  correoAbrirCon: config.correo?.abrirCon ?? 'auto',
   dibujanteDisponible: async () => !destinoDeImagenes.error && dibujanteDisponible(config.imagen),
   programar: (pedido) =>
     redactar(

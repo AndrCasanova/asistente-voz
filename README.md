@@ -67,7 +67,7 @@ Nube solo responde cuando la nombran: di "Nube" o "Hey Nube" antes de la orden. 
 - "Nube, resume el PDF del parcial."
 - "Nube, hazme un Word sobre el ciclo del agua y guárdalo en documentos."
 - "Nube, mueve el informe de descargas a documentos."
-- "Nube, quiero mandar un correo." Te pregunta a quién, el asunto y qué decir, y abre la app de correo; tú lo envías.
+- "Nube, quiero mandar un correo." Te pregunta a quién, el asunto y qué decir, y deja el correo listo: en Mac abre Mail y en Windows abre Gmail en el navegador. Tú lo revisas y lo envías.
 - "Nube, prográmame una calculadora en Python." Guarda el archivo y lo abre como texto; nunca lo ejecuta.
 - "Nube, hazme una maqueta 3D de la foto del gato."
 - Pulsa Mi voz y lee las cinco frases para que Nube te reconozca y no obedezca órdenes de otras voces.
@@ -85,11 +85,11 @@ El botón Ajustes abre una ventana con los datos de tu equipo, los modelos que u
 | Crear documentos de Word | Sí | Sí |
 | Escribir código (se abre como texto, no se ejecuta) | Sí, en el Bloc de notas | Sí |
 | Mover archivos, crear y abrir carpetas, mover a la papelera | Sí | Sí |
-| Correo guiado (abre tu app de correo; no envía) | Sí | Sí |
+| Correo guiado (no envía: tú pulsas Enviar) | Sí: abre Mail | Sí: abre Gmail en el navegador con el correo listo |
 | Buscar en internet | Sí | Sí |
 | Maquetas 3D desde una foto | Sí | Sí |
 | Crear imágenes | No | Sí, con Draw Things |
-| Abrir aplicaciones | No | Sí |
+| Abrir aplicaciones | Sí: accesos del menú Inicio y apps de la Tienda | Sí |
 | Cambiar el volumen | No | Sí |
 
 Cuando pides algo que tu sistema no hace, Nube responde con una frase que lo dice.
