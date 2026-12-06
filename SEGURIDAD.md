@@ -170,6 +170,7 @@ No hay telemetría ni llamadas de red distintas de esas. En disco se guarda `mem
 - **Permisos a nombre de la Terminal.** Al abrir con `npm start`, macOS concede el micrófono y las carpetas a la Terminal, no a esta app. Cualquier programa que ejecutes desde esa Terminal hereda esos permisos. Se resuelve empaquetando la app.
 - **Búsquedas.** "Busca..." envía el texto a Google. Es el comportamiento pedido.
 - **Ollama.** Escucha en `localhost:11434` sin clave. Otros programas del Mac pueden usar el modelo; no se expone a la red salvo que cambies `OLLAMA_HOST`.
+- **Riesgo residual del envío por voz: lo que hay en la ventana.** Entre abrir el correo y enviarlo, tú lo editas en una aplicación de terceros, y Nube envía lo que esté en esa ventana en ese momento. En Gmail ni siquiera puede leer el asunto ni comprobar que salió: solo pulsa el atajo en la ventana titulada Gmail (otra pestaña llamada Gmail con un borrador distinto recibiría el atajo). Si alguien con tu voz registrada, o con tu teclado, pide el envío, sale. Los permisos de Automatización y Accesibilidad que pide macOS permiten, además, que Nube controle esas aplicaciones: concédelos solo si quieres enviar por voz.
 - **El nombre como activación.** "Nube" es una palabra común y puede activarla sin querer.
 
 ## Lo que impide que el modelo haga daño
@@ -178,6 +179,13 @@ No hay telemetría ni llamadas de red distintas de esas. En disco se guarda `mem
 - Las carpetas son solo las que definas en `carpetas` de `config.json`. Al abrir se rechazan las que estén fuera de tu carpeta personal, dentro de Library o en carpetas ocultas, y ningún nombre dicho puede salir de la carpeta elegida.
 - Abrir un archivo por voz nunca ejecuta un programa sin un "sí" aparte (A06-001), y ninguna ruta sale de las carpetas permitidas por un enlace simbólico (A01-003).
 - Crear documentos e imágenes nunca reemplaza un archivo: si el nombre existe, se guarda como "Nombre (2)".
+- **Enviar un correo** es la única acción que sale de tu equipo con tu nombre, y por eso tiene sus propios controles:
+  - Solo se envía si el pedido ("Nube, envíalo") viene del teclado o de una voz que coincide con la huella registrada, y el "sí" de la confirmación también. Sin huella (o con `voz.verificar: "nunca"`) no hay envío por voz: a diferencia de las demás órdenes, aquí "sin huella" no deja pasar a cualquier voz (`vozVerificadaParaEnviar` en `envio-de-correo.js`).
+  - El correo tuvo que abrirse antes, visible, para que lo editaras; Nube lee el asunto actual y pide confirmación antes de enviar. El pedido caduca a los 15 minutos y solo hay un correo pendiente.
+  - El texto del correo nunca pasa por el intérprete: "envíalo" se reconoce con una regla fija antes de consultar al modelo.
+  - Los guiones de AppleScript y PowerShell son archivos o constantes fijos; los datos viajan por argv (`osascript archivo datos`) o por variables de entorno (`NUBE_*`), nunca dentro del texto del guion. Los programas se llaman por ruta completa. La dirección, el asunto (1 a 120 caracteres, una línea) y el cuerpo (hasta 5000) se validan antes.
+  - En Gmail, el atajo de enviar solo se pulsa si Windows o macOS activan una ventana titulada Gmail; si no la encuentra, no pulsa nada y te lo dice.
+  - No hay SMTP ni contraseñas: se maneja la aplicación que ya tienes abierta con tu sesión.
 
 ## Lectura de archivos y texto de terceros
 
@@ -214,12 +222,14 @@ El texto que escribe el modelo para un documento de Word se escapa antes de entr
 - **Carpetas.** Las rutas se comparan con `path.relative`, así que `..`, otra unidad (`D:\`) y mayúsculas distintas no sacan a Nube de las carpetas permitidas. `AppData` y las carpetas ocultas se rechazan, como `Library` en Mac.
 - **Documentos.** El lector de zip pone un tope de 50 MB descomprimidos y de entradas, contra bombas de compresión. `pdfjs-dist` se carga sin `eval` ni fuentes del sistema.
 - **Abrir aplicaciones.** Solo se abren accesos `.lnk` y `.url` que estén dentro del menú Inicio o del escritorio (se comprueba con `path.win32.relative`, hasta 3 niveles, 3000 entradas y sin enlaces simbólicos) y aplicaciones de la lista de la Tienda (`Get-StartApps`, con tiempo límite de 10 s). El AppID se valida (1 a 260 caracteres, sin comillas, caracteres de control ni `&|<>^%`) y se pasa como argumento a `explorer.exe`; no se usa `cmd.exe`. Del único protocolo que se acepta, `ms-settings:`, no sale nada más. Es una orden explícita de abrir una aplicación y no pide confirmación, como `open -a` en Mac.
-- **Correo en Gmail web.** En Windows el correo guiado abre `https://mail.google.com/mail/?view=cm` en el navegador predeterminado con el destinatario, el asunto y el cuerpo ya escritos (la dirección se valida y todo va codificado en la URL). No se envía nada ni se guardan credenciales: solo se abre la página de redactar y el usuario pulsa Enviar.
+- **Correo en Gmail web.** En Windows el correo guiado abre `https://mail.google.com/mail/?view=cm` en el navegador predeterminado con el destinatario, el asunto y el cuerpo ya escritos (la dirección se valida y todo va codificado en la URL). No se guardan credenciales. Se puede enviar por voz solo con voz verificada y confirmación: Nube pulsa Ctrl+Enter con `WScript.Shell` (busca el proceso cuya ventana menciona Gmail, la activa con `AppActivate` por su número de proceso y usa `SendKeys`, sin `Add-Type`), con un guion fijo.
+- **Correo en Outlook clásico y Mail.** Nube abre el borrador por COM (Outlook) o AppleScript (Mail), lo marca con un id aleatorio (`NubeId` en Outlook, el `id` del mensaje en Mail) y solo envía el borrador con esa marca. Ninguna de las dos rutas se ejecutó en un equipo real (ver Límites).
 - **Sin revisar.** Nada de esto se ejecutó en Windows: se probó con funciones puras y dependencias inyectadas. `instalar.ps1` descarga whisper.cpp de GitHub (compara la huella SHA-256 que publica GitHub y comprueba que traiga `whisper-cli.exe`) y verifica el modelo de voz con su huella SHA-1.
 
 ## Límites
 
 - Las acciones de macOS (`open`, `osascript`, la papelera) no se ejecutaron en la revisión.
+- El envío de correo (Mail con `osascript`, Outlook con COM, el atajo de Gmail) se probó solo con dobles de `ejecutar`: ningún guion se corrió contra Mail, Outlook ni un navegador reales.
 - No se revisaron Electron, Ollama, whisper.cpp ni macOS por dentro, solo cómo los usa la app.
 - Falta ejecutar `npm install` (para actualizar Electron a 45.4.1 en `package-lock.json`) y luego `npm audit` en el Mac.
 - Los cambios del 4 de diciembre se probaron con pruebas automáticas y dependencias inyectadas; no se ejecutó la app en Mac ni en Windows. El aviso de arranque, los manejadores de permisos y la confirmación de programas no se vieron en pantalla.

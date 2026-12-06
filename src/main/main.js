@@ -31,7 +31,8 @@ const {
 const { sintetizar } = require('./tts');
 const { crearTareaPesada } = require('./tareas');
 const { crearCortadorDeFrases, crearLectorDeEmocion, limpiarParaVoz, quitarFraseDeActivacion } = require('./texto');
-const { pareceOrden, esAfirmacion, esCancelacion, interpretar } = require('./ordenes');
+const { pareceOrden, esAfirmacion, esCancelacion, esPedidoDeEnvio, interpretar } = require('./ordenes');
+const { proponerEnvio, vozVerificadaParaEnviar, motivoDeRechazoDeEnvio, FRASE_SIN_PENDIENTE } = require('./envio-de-correo');
 const { ejecutarOrden } = require('./acciones');
 const { borrarTemporales } = require('./temporal');
 const { leerMemoria } = require('./memoria');
@@ -60,6 +61,8 @@ const {
 const RAIZ = path.join(__dirname, '..', '..');
 const MENSAJES_RECORDADOS = 20;
 const VIGENCIA_DE_CONFIRMACION = 30_000;
+// El correo abierto espera a que el usuario lo edite antes de decir "envíalo".
+const VIGENCIA_DE_CORREO = 15 * 60_000;
 // Veces que se deja repetir una frase del registro que sonó distinta a las demás.
 const REPETICIONES_MAXIMAS_DE_REGISTRO = 2;
 // El micrófono corta cada frase a los 20 segundos; nada legítimo pesa más.
@@ -166,6 +169,8 @@ function instrucciones() {
 let ventana;
 let ocupado = false;
 let porConfirmar = null;
+// El último correo que Nube abrió para editar; solo uno, el nuevo reemplaza al anterior.
+let correoPendiente = null;
 // Después de decir su nombre, Nube ofrece contar qué sabe hacer; un sí dentro de este plazo lo pide.
 let ofertaDePresentacion = 0;
 let visor = null;
@@ -588,11 +593,13 @@ function prepararConversacion() {
 // quedan esperando un sí en el turno siguiente, y las que ofrecen opciones,
 // la elección del usuario.
 function cumplir(pedido, resultado) {
+  if (resultado.correoAbierto) correoPendiente = { ...resultado.correoAbierto, vence: Date.now() + VIGENCIA_DE_CORREO };
   if (resultado.lectura) return responderSobreArchivo(pedido, resultado.lectura);
   const pregunta = resultado.confirmar ?? resultado.preguntar;
   if (pregunta) {
-    const { alConfirmar, alResponder } = resultado;
-    porConfirmar = { alConfirmar, alResponder, vence: Date.now() + VIGENCIA_DE_CONFIRMACION };
+    const { alConfirmar, alResponder, siNo } = resultado;
+    // exigeVozVerificada: el "sí" también debe venir del teclado o de la voz registrada.
+    porConfirmar = { alConfirmar, alResponder, siNo, exigeVozVerificada: resultado.exigeVozVerificada === true, vence: Date.now() + VIGENCIA_DE_CONFIRMACION };
     return anunciar(pedido, pregunta, 'neutral');
   }
   return anunciar(pedido, resultado.frase, resultado.hecho ? 'alegre' : 'triste');
@@ -673,9 +680,15 @@ async function atenderPedido(pedido, origen) {
     // "Cancela" a mitad de una pregunta encadenada no es una respuesta.
     if (pendiente.alResponder && esCancelacion(pedido)) return anunciar(pedido, 'Vale, lo dejo como está.', 'neutral');
     if (pendiente.alResponder) return cumplir(pedido, await pendiente.alResponder(pedido));
-    if (esAfirmacion(pedido)) return cumplir(pedido, await pendiente.alConfirmar());
-    return anunciar(pedido, 'Vale, lo dejo como está.', 'neutral');
+    if (esAfirmacion(pedido)) {
+      if (pendiente.exigeVozVerificada && !vozVerificadaParaEnviar(origen)) return anunciar(pedido, motivoDeRechazoDeEnvio(origen), 'neutral');
+      return cumplir(pedido, await pendiente.alConfirmar());
+    }
+    return anunciar(pedido, pendiente.siNo ?? 'Vale, lo dejo como está.', 'neutral');
   }
+
+  // Antes de la identidad y del intérprete: el texto del correo nunca llega al modelo.
+  if (esPedidoDeEnvio(pedido)) return atenderEnvio(pedido, origen);
 
   const oferta = ofertaDePresentacion;
   ofertaDePresentacion = 0;
@@ -696,6 +709,21 @@ async function atenderPedido(pedido, origen) {
     return prepararConversacion();
   }
   return responder(pedido);
+}
+
+// "Nube, envíalo": solo con el teclado o con la voz registrada, y después de
+// leer el asunto y confirmar. Si falla algo, correoPendiente se conserva.
+async function atenderEnvio(pedido, origen) {
+  const correo = correoPendiente;
+  if (!correo || Date.now() >= correo.vence) {
+    correoPendiente = null;
+    return anunciar(pedido, FRASE_SIN_PENDIENTE, 'neutral');
+  }
+  if (!vozVerificadaParaEnviar(origen)) return anunciar(pedido, motivoDeRechazoDeEnvio(origen), 'neutral');
+  const limpiar = () => {
+    if (correoPendiente === correo) correoPendiente = null;
+  };
+  return cumplir(pedido, await proponerEnvio(correo, { limpiar }));
 }
 
 function textoDePresentacion() {

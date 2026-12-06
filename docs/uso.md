@@ -72,13 +72,40 @@ Mover pide confirmación. Busca cualquier tipo de archivo por nombre aproximado,
 
 ### Correo guiado
 
-Nube prepara el correo contigo y lo abre ya lleno; **nunca lo envía**: lo revisas y lo envías tú. En Mac se abre en la app Mail (con `mailto:`). En Windows se abre Gmail en tu navegador predeterminado, en la página de redactar, y pulsas Enviar allí; si no hay sesión iniciada, Gmail te la pide primero. Se puede cambiar con `correo.abrirCon` en [`configuracion.md`](configuracion.md#correo-y-contactos). Lo que ya dijiste en la orden no se vuelve a preguntar. Lo que falta, lo pregunta en este orden:
+Nube prepara el correo contigo y lo abre ya lleno, visible, para que lo edites. En Mac se abre en la app Mail si tiene una cuenta, y si no en Gmail. En Windows se abre en Outlook clásico si está instalado, y si no en Gmail en tu navegador predeterminado; si no hay sesión iniciada, Gmail te la pide primero. Se puede cambiar con `correo.abrirCon` en [`configuracion.md`](configuracion.md#correo-y-contactos). Cuando el correo está listo, puedes pedirle que lo envíe (mira "Enviarlo" más abajo); si prefieres, lo envías tú con el botón Enviar. Lo que ya dijiste en la orden no se vuelve a preguntar. Lo que falta, lo pregunta en este orden:
 
 1. **¿A quién va el correo?** Puedes decir una dirección ("juan arroba gmail punto com") o un nombre de `correo.contactos` ("a mi mamá"). Si no lo encuentra, te lo dice una vez más (`No tengo el correo de ...`); si tampoco entonces, abre el correo sin destinatario y te avisa para que lo completes allí.
 2. **¿Cuál es el asunto?** Si dices "sin asunto", "ninguno" o "no sé", Nube propone uno.
 3. **¿Qué quieres decir en el correo?** Nube lo redacta con saludo y despedida firmada con tu nombre, sin inventar datos, fechas ni compromisos.
 
 Puedes decir "cancela" o "olvídalo" en cualquier pregunta para dejarlo. Los mensajes muy largos se recortan (Windows no abre enlaces `mailto:` de más de unos 1.800 caracteres) y Nube te lo dice.
+
+#### Enviarlo
+
+Después de editar el correo en su ventana, dices "Nube, envíalo" (también vale "mándalo", "envía el correo" o "ya puedes enviarlo"). Nube lee el asunto tal como está ahora y pide confirmación; solo con tu "sí" lo envía:
+
+> **Tú:** Nube, quiero mandar un correo a mamá.
+> **Nube:** ¿Cuál es el asunto?
+> **Tú:** Cena del sábado.
+> **Nube:** ¿Qué quieres decir en el correo?
+> **Tú:** Que llego a las ocho y llevo el postre.
+> **Nube:** Listo, te abrí el correo para Mamá con el asunto «Cena del sábado» en Mail. Edítalo si quieres y, cuando esté listo, di «Nube, envíalo».
+> **Tú:** Nube, envíalo.
+> **Nube:** ¿Envío el correo a Mamá con el asunto «Cena del sábado»?
+> **Tú:** Sí.
+> **Nube:** Listo, envié el correo a Mamá.
+
+- Por voz solo envía si reconoce tu voz: tienes que haber registrado tu voz con **Mi voz**. Sin huella, o con otra voz, no envía y te lo dice; por el campo de texto sí puedes pedirlo. El "sí" de la confirmación también tiene que ser tu voz.
+- El correo queda pendiente 15 minutos. Pasado ese tiempo, "envíalo" responde "Ya no tengo un correo pendiente." Solo hay un correo pendiente: uno nuevo reemplaza al anterior.
+- En Gmail, Nube pulsa el atajo de enviar (Ctrl+Enter en Windows, Cmd+Enter en Mac) en la ventana de Gmail y te avisa "Pulsé Enviar en Gmail; revisa que haya salido", porque no puede comprobarlo. Si no encuentra esa ventana, te dice que lo pulses tú.
+- Con la app de correo predeterminada (`mailto:`) no puede enviarlo: lo envías tú.
+- Para no enviarlo: responde "no" o "cancela" a la confirmación ("Vale, no lo envío; el borrador sigue abierto") o simplemente ciérralo o envíalo tú. Si cierras el borrador, Nube lo avisa al intentar enviarlo.
+
+Permisos:
+
+- **Mac, Mail:** la primera vez macOS pregunta si Nube puede controlar Mail. Se cambia en Ajustes del Sistema, Privacidad y seguridad, Automatización.
+- **Mac, Gmail:** para pulsar el atajo hace falta Accesibilidad para Nube (System Events), en Ajustes del Sistema, Privacidad y seguridad, Accesibilidad. Sin ese permiso Nube abre Gmail pero no puede enviar.
+- **Windows:** funciona con Outlook clásico. El "nuevo Outlook" no se puede automatizar; en ese caso Nube usa Gmail web.
 
 Tres maneras de pedirlo:
 

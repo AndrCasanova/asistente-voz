@@ -108,7 +108,19 @@ Esto es lo que usa si no escribes nada:
 
 ## Correo y contactos
 
-`correo.abrirCon` elige dónde se abre el correo ya redactado: `"auto"` (por defecto) usa Gmail en el navegador predeterminado en Windows y la app Mail en Mac; `"app"` fuerza la aplicación de correo del sistema (`mailto:`) y `"gmail"` fuerza Gmail en el navegador. Si falta `correo` o `abrirCon`, se usa `"auto"`. En ningún caso Nube envía el correo.
+`correo.abrirCon` elige la aplicación o la página donde se abre el correo ya redactado y desde la que, si lo pides, Nube lo envía. Valores:
+
+| Valor | Mac | Windows |
+|---|---|---|
+| `"auto"` (por defecto) | Mail, si tiene al menos una cuenta; si no, Gmail en el navegador | Outlook clásico, si está instalado; si no, Gmail en el navegador |
+| `"app"` | Igual que `"auto"` | Outlook clásico, si está instalado; si no, la app de correo predeterminada (`mailto:`) |
+| `"mail"` | Mail | La app de correo predeterminada (`mailto:`) |
+| `"outlook"` | La app de correo predeterminada (`mailto:`): Outlook no se automatiza en Mac | Outlook clásico, si está instalado; si no, `mailto:` |
+| `"gmail"` | Gmail en el navegador | Gmail en el navegador |
+
+Un valor que no esté en la lista cuenta como `"auto"`, igual que si falta `correo` o `abrirCon`. Nube comprueba una sola vez por sesión si hay cuenta en Mail (con `osascript`) o Outlook clásico (con `reg.exe`); si cambias de cuenta con Nube abierta, reinícialo. Si abrir el correo en Mail u Outlook falla (por ejemplo, por falta del permiso de Automatización), Nube lo abre en Gmail y te lo dice.
+
+Nube envía un correo solo cuando se lo pides con "Nube, envíalo" desde el teclado o con tu voz verificada (tienes que haber pulsado Mi voz), después de leerte el asunto y recibir tu confirmación, y solo si ese correo estuvo abierto para que lo editaras. Con `mailto:` Nube no puede enviarlo: lo envías tú. Ninguna otra orden envía correos y no hay SMTP ni contraseñas: Nube maneja la aplicación que ya tienes con tu sesión iniciada.
 
 Si dices un nombre en vez de una dirección, Nube lo busca en `correo.contactos`:
 

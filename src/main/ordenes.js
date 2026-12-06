@@ -158,6 +158,21 @@ function esAfirmacion(dicho) {
   return AFIRMACIONES.test(limpio) && !NEGACIONES.test(limpio);
 }
 
+// "Envíalo", "mándalo ya", "ya puedes enviarlo", "envía el correo": pedir que se
+// envíe el borrador abierto. Es determinista y exige que la frase sea solo eso:
+// "envía un correo a mamá" es un correo nuevo y "no lo envíes" no es un pedido.
+const ADORNOS_DE_ENVIO = '(?:nube|por favor|si|ya|ahora|vale|ok|listo|bueno|pues|gracias)';
+const PEDIDO_DE_ENVIO = new RegExp(
+  `^(?:${ADORNOS_DE_ENVIO}\\s+)*(?:(?:puedes|podrias)\\s+)?` +
+    '(?:(?:envia|manda)(?:lo|selo)|(?:enviar|mandar)(?:lo|selo)|(?:envia|manda)\\s+(?:el|ese)\\s+(?:correo|mail|email|mensaje))' +
+    `(?:\\s+${ADORNOS_DE_ENVIO})*$`,
+);
+
+function esPedidoDeEnvio(dicho) {
+  const limpio = sinTildes(String(dicho)).replace(/[^\p{L}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+  return limpio !== '' && PEDIDO_DE_ENVIO.test(limpio);
+}
+
 // "Cancela", "olvídalo", "nada"... pero solo si la frase es esencialmente eso:
 // "no dice nada importante" no cancela nada.
 const CANCELACION = /^(?:(?:nube|pues|mejor|eh|ah|oye|no)\s+)*(?:cancela(?:lo|r)?|olvidalo|olvida\s+eso|dejalo|no\s+importa|ya\s+no|nada)(?:\s+(?:por\s+favor|gracias|nube|eso|mejor|ya))*$/;
@@ -212,4 +227,4 @@ async function interpretar(dicho, llm, corte, plataforma = process.platform) {
   return leerOrden(await pedirJSON(mensajes, esquema(), llm, corte, 150));
 }
 
-module.exports = { instrucciones, sinTildes, pareceOrden, esAfirmacion, esCancelacion, leerOrden, interpretar };
+module.exports = { instrucciones, sinTildes, pareceOrden, esAfirmacion, esCancelacion, esPedidoDeEnvio, leerOrden, interpretar };

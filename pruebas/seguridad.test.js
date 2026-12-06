@@ -308,3 +308,41 @@ test('una voz no registrada no puede cifrarse sin llavero: el error de guardarHu
   assert.match(registro, /guardarHuella\(nueva, undefined, cifrador\);/);
   assert.match(registro, /catch \(error\) \{\n\s+terminarRegistro\(`No pude registrar tu voz: \$\{error\.message\}`\);/);
 });
+
+test('los guiones de envio-de-correo.js son fijos y los programas se llaman por ruta completa', () => {
+  const { codigo } = todas.find(({ ruta }) => ruta === 'src/main/envio-de-correo.js');
+
+  // Cada guion es una constante String.raw sin interpolaciones: ningún dato entra en su texto.
+  const guiones = [...codigo.matchAll(/^const (GUION_\w+) = String\.raw`([^`]*)`;$/gm)];
+  assert.deepEqual(guiones.map(([, nombre]) => nombre).sort(), ['GUION_DE_GMAIL_EN_WINDOWS', 'GUION_DE_OUTLOOK_ABRIR', 'GUION_DE_OUTLOOK_ASUNTO', 'GUION_DE_OUTLOOK_ENVIAR']);
+  for (const [, nombre, texto] of guiones) assert.ok(!texto.includes('${'), `${nombre} interpola datos`);
+  assert.equal([...codigo.matchAll(/\bGUION_\w+\b/g)].length, guiones.length + 4, 'cada guion solo se usa como argumento de -Command');
+  // Tres llamadas a powershell: abrir, Gmail y operarEnOutlook, que solo recibe constantes GUION_.
+  assert.equal([...codigo.matchAll(/'-Command', (GUION_\w+|guion)\]/g)].length, 3);
+  assert.deepEqual([...codigo.matchAll(/operarEnOutlook\((\w+),/g)].map((m) => m[1]).sort(), ['GUION_DE_OUTLOOK_ASUNTO', 'GUION_DE_OUTLOOK_ENVIAR', 'guion']);
+  assert.doesNotMatch(codigo, /'-Command', `/, 'ningún guion se arma en el momento');
+
+  // Los de AppleScript son archivos del repositorio, sin interpolaciones, y se leen por ruta fija.
+  for (const nombre of ['correo-mail-abrir.applescript', 'correo-mail-enviar.applescript', 'correo-gmail-enviar.applescript']) {
+    const archivo = todas.find(({ ruta }) => ruta === `src/main/${nombre}`);
+    assert.ok(archivo, nombre);
+    assert.doesNotMatch(archivo.codigo, /\$\{|do shell script|run script/, nombre);
+    assert.match(codigo, new RegExp(`path\\.join\\(__dirname, '${nombre.replace('.', '\\.')}'\\)`));
+  }
+
+  // osascript, powershell y reg: ruta completa, nunca el nombre suelto.
+  assert.match(codigo, /const OSASCRIPT = '\/usr\/bin\/osascript';/);
+  assert.match(codigo, /rutaDeWindows\(\['System32', 'WindowsPowerShell', 'v1\.0', 'powershell\.exe'\], entorno\)/);
+  assert.match(codigo, /rutaDeWindows\(\['System32', 'reg\.exe'\], entorno\)/);
+  const todasLasLlamadas = [...codigo.matchAll(/\bawait ejecutar\(/g)].length;
+  const conRutaCompleta = [...codigo.matchAll(/\bawait ejecutar\(\s*(?:OSASCRIPT|rutaDePowerShell\(entorno\)|rutaDeWindows\(\[[^\]]*\], entorno\)),/g)].length;
+  assert.ok(todasLasLlamadas >= 6);
+  assert.equal(conRutaCompleta, todasLasLlamadas, 'toda llamada usa una ruta completa');
+  assert.doesNotMatch(codigo, /\bshell:|child_process'\)\.exec|\bexec(Sync)?\(/);
+
+  // El atajo de Gmail solo se pulsa si se activó una ventana titulada Gmail.
+  assert.match(codigo, /MainWindowTitle -like '\*Gmail\*'[\s\S]*if \(-not \$p\) \{ exit 4 \}[\s\S]*AppActivate\(\$p\.Id\)\) \{ exit 4 \}/);
+  const gmailMac = todas.find(({ ruta }) => ruta === 'src/main/correo-gmail-enviar.applescript').codigo;
+  assert.ok(gmailMac.indexOf('contains "Gmail"') < gmailMac.indexOf('keystroke'), 'se busca la ventana antes de pulsar');
+  assert.match(gmailMac, /error "no encontré una ventana de Gmail" number 4/);
+});

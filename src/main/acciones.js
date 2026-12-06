@@ -23,7 +23,8 @@ const {
   FUERA_DE_CARPETAS,
   sinAdornos,
 } = require('./archivos');
-const { normalizarDireccion, esDireccionValida, buscarContacto, armarMailto, armarEnlaceDeGmail, destinoDeCorreo, leerBorrador, leerPartes, limpiarDestinatario, limpiarAsunto } = require('./correo');
+const { normalizarDireccion, esDireccionValida, buscarContacto, leerBorrador, leerPartes, limpiarDestinatario, limpiarAsunto } = require('./correo');
+const { detectarServicio, abrirBorrador, NOMBRE_DEL_SERVICIO } = require('./envio-de-correo');
 const { documentoWord } = require('./docx');
 const { leerRespuesta } = require('./codigo');
 const { glbDe, fotoValida, BYTES_MAXIMOS_DE_FOTO } = require('./maqueta');
@@ -586,10 +587,12 @@ function resolverDestinatario(dicho, contactos) {
 }
 
 // Pregunta a quién va, el asunto y el contenido (solo lo que el usuario no dijo
-// ya), prepara el borrador y lo abre en la app de correo o en Gmail. Nube nunca envía.
+// ya), prepara el borrador y lo abre en la app de correo o en Gmail para que lo
+// edite. Aquí nunca se envía: el envío lo pide después el usuario ("Nube,
+// envíalo") y lo atiende main.js con voz verificada y una confirmación.
 // El estado de las preguntas encadenadas vive en este cierre.
 async function escribirCorreo({ texto }, entorno) {
-  const { esperar, redactarCorreo, extraerPartesDeCorreo, contactosDeCorreo, abrirCorreo: abrirBorrador, correoAbrirCon, plataforma, abrirEnlace } = entorno;
+  const { esperar, redactarCorreo, extraerPartesDeCorreo, contactosDeCorreo, abrirCorreo: abrirMailto, correoAbrirCon, plataforma, abrirEnlace, ejecutar } = entorno;
   const dicho = leerPartes(await extraerPartesDeCorreo(texto ?? ''));
   const estado = {
     para: '',
@@ -655,19 +658,25 @@ async function escribirCorreo({ texto }, entorno) {
     const borrador = leerBorrador(await redactarCorreo({ contenido: estado.contenido, asunto: estado.asunto, nombre: estado.nombre }));
     if (!borrador) return fallo('No me salió el correo. Pídemelo con otras palabras.');
 
-    const asunto = estado.asunto || borrador.asunto.replace(/\s+/g, ' ').trim();
-    const enGmail = destinoDeCorreo(correoAbrirCon, plataforma) === 'gmail';
+    // La app de correo exige un asunto de 1 a 120 caracteres en una línea.
+    const asunto = (estado.asunto || borrador.asunto).replace(/\s+/g, ' ').trim().slice(0, 120).trim() || 'Sin asunto';
     const datos = { para: estado.para, asunto, cuerpo: borrador.cuerpo };
-    const { url, recortado } = enGmail ? armarEnlaceDeGmail(datos) : armarMailto(datos);
-    if (enGmail) await abrirEnlace(url);
-    else await abrirBorrador(url);
+    const servicio = await detectarServicio(correoAbrirCon, { plataforma, ejecutar });
+    const abierto = await abrirBorrador(servicio, datos, { plataforma, ejecutar, abrirEnlace, abrirMailto });
 
     const quien = estado.para ? `para ${estado.nombre || estado.para}` : 'sin destinatario';
-    const aviso = enGmail ? 'en Gmail. Revísalo y pulsa Enviar.' : '. Revísalo en tu app de correo y envíalo desde ahí.';
-    const partes = [`Listo, te abrí el correo ${quien} con el asunto «${asunto}»${enGmail ? ' ' : ''}${aviso}`];
+    const base = `Listo, te abrí el correo ${quien} con el asunto «${asunto}»`;
+    const partes = [];
+    if (abierto.aviso) partes.push(abierto.aviso);
+    if (abierto.servicio === 'mailto') partes.push(`${base}. Revísalo en tu app de correo y envíalo desde ahí.`);
+    else if (estado.para) partes.push(`${base} en ${NOMBRE_DEL_SERVICIO[abierto.servicio]}. Edítalo si quieres y, cuando esté listo, di «Nube, envíalo».`);
+    else partes.push(`${base} en ${NOMBRE_DEL_SERVICIO[abierto.servicio]}.`);
     if (estado.sinDestinatario) partes.push('Lo dejé sin destinatario; complétalo en el correo.');
-    if (recortado) partes.push('El mensaje era muy largo y quedó recortado.');
-    return hecho(partes.join(' '));
+    if (abierto.recortado) partes.push('El mensaje era muy largo y quedó recortado.');
+    return {
+      ...hecho(partes.join(' ')),
+      correoAbierto: { servicio: abierto.servicio, referencia: abierto.referencia, para: estado.para, nombre: estado.nombre, asunto },
+    };
   }
 
   function siguiente() {

@@ -54,11 +54,16 @@ test('leerBorrador valida lo que escribe el modelo', () => {
 const fs = require('node:fs');
 const path = require('node:path');
 const { ejecutarOrden } = require('../src/main/acciones');
+const { olvidarDeteccion } = require('../src/main/envio-de-correo');
 const { esCancelacion, pareceOrden, leerOrden } = require('../src/main/ordenes');
 
 // Entorno simulado: extraer devuelve lo indicado y redactar arma un cuerpo
 // predecible con los datos que recibió.
-function correoCon({ partes = {}, contactos = {}, borrador, extra = {} } = {}) {
+// Por omisión simula un Mac donde Outlook no se automatiza: el correo se abre con
+// mailto y nada llama a osascript. Cada prueba de otro servicio da su `ejecutar`.
+function correoCon({ partes = {}, contactos = {}, borrador, extra = {}, ejecutar } = {}) {
+  olvidarDeteccion();
+  const llamadas = [];
   const abiertos = [];
   const enlaces = [];
   const redactados = [];
@@ -74,6 +79,13 @@ function correoCon({ partes = {}, contactos = {}, borrador, extra = {} } = {}) {
     contactosDeCorreo: contactos,
     abrirCorreo: async (url) => abiertos.push(url),
     abrirEnlace: async (url) => enlaces.push(url),
+    plataforma: 'darwin',
+    correoAbrirCon: 'outlook',
+    ejecutar: async (programa, argumentos, opciones) => {
+      llamadas.push({ programa, argumentos, opciones });
+      if (!ejecutar) throw new Error('no hay ejecutar en esta prueba');
+      return ejecutar(programa, argumentos, opciones);
+    },
     ...extra,
   };
   // Responde cada pregunta con el siguiente dicho y devuelve el resultado final.
@@ -87,7 +99,7 @@ function correoCon({ partes = {}, contactos = {}, borrador, extra = {} } = {}) {
     assert.equal(respuestas.length, 0, 'sobraron respuestas');
     return resultado;
   }
-  return { abiertos, enlaces, redactados, preguntas, conversar };
+  return { abiertos, enlaces, redactados, preguntas, llamadas, conversar };
 }
 
 const datosDe = (url) => {
@@ -248,8 +260,14 @@ test('destinoDeCorreo: auto es Gmail en Windows y la app en lo demás; app y gma
 
 const completo = { destinatario: 'juan arroba gmail punto com', asunto: 'Reunión del lunes', contenido: 'se mueve a las tres' };
 
-test('en Windows con "auto" abre Gmail con para, asunto y cuerpo codificados', async () => {
-  const c = correoCon({ partes: completo, extra: { plataforma: 'win32', correoAbrirCon: 'auto' } });
+// Mail con una cuenta: la primera llamada cuenta cuentas y la segunda abre el borrador.
+const conMail = (id = '42') => async (programa, argumentos) => ({ stdout: argumentos[0] === '-e' ? '1\n' : `${id}\n` });
+const sinReg = async () => {
+  throw new Error('reg: no existe');
+};
+
+test('en Windows con "auto" y sin Outlook abre Gmail con para, asunto y cuerpo codificados', async () => {
+  const c = correoCon({ partes: completo, ejecutar: sinReg, extra: { plataforma: 'win32', correoAbrirCon: 'auto' } });
   const resultado = await c.conversar();
   assert.deepEqual(c.abiertos, []);
   assert.equal(c.enlaces.length, 1);
@@ -259,48 +277,108 @@ test('en Windows con "auto" abre Gmail con para, asunto y cuerpo codificados', a
   assert.equal(url.searchParams.get('to'), 'juan@gmail.com');
   assert.equal(url.searchParams.get('su'), 'Reunión del lunes');
   assert.match(url.searchParams.get('body'), /se mueve a las tres/);
-  assert.equal(resultado.frase, 'Listo, te abrí el correo para juan@gmail.com con el asunto «Reunión del lunes» en Gmail. Revísalo y pulsa Enviar.');
+  assert.equal(resultado.frase, 'Listo, te abrí el correo para juan@gmail.com con el asunto «Reunión del lunes» en Gmail. Edítalo si quieres y, cuando esté listo, di «Nube, envíalo».');
+  assert.equal(resultado.correoAbierto.servicio, 'gmail');
+  assert.match(resultado.correoAbierto.referencia, /^\d+$/);
 });
 
 test('sin config.correo (undefined) también elige según el sistema', async () => {
-  const win = correoCon({ partes: completo, extra: { plataforma: 'win32', correoAbrirCon: undefined } });
-  await win.conversar();
-  assert.equal(win.enlaces.length, 1);
-  const mac = correoCon({ partes: completo, extra: { plataforma: 'darwin', correoAbrirCon: undefined } });
-  await mac.conversar();
-  assert.equal(mac.abiertos.length, 1);
+  const win = correoCon({ partes: completo, ejecutar: sinReg, extra: { plataforma: 'win32', correoAbrirCon: undefined } });
+  assert.equal((await win.conversar()).correoAbierto.servicio, 'gmail');
+  const mac = correoCon({ partes: completo, ejecutar: conMail(), extra: { plataforma: 'darwin', correoAbrirCon: undefined } });
+  assert.equal((await mac.conversar()).correoAbierto.servicio, 'mail');
 });
 
-test('en Mac con "auto" usa mailto y la app de correo', async () => {
-  const c = correoCon({ partes: completo, extra: { plataforma: 'darwin', correoAbrirCon: 'auto' } });
+test('terminar() devuelve correoAbierto con lo que hace falta para enviarlo después', async () => {
+  const c = correoCon({ partes: completo, ejecutar: conMail('7'), extra: { correoAbrirCon: 'auto' } });
   const resultado = await c.conversar();
   assert.deepEqual(c.enlaces, []);
-  assert.equal(datosDe(c.abiertos[0]).para, 'juan@gmail.com');
+  assert.deepEqual(resultado.correoAbierto, { servicio: 'mail', referencia: '7', para: 'juan@gmail.com', nombre: '', asunto: 'Reunión del lunes' });
+  assert.match(resultado.frase, /en Mail\. Edítalo si quieres y, cuando esté listo, di «Nube, envíalo»\.$/);
+  const abrir = c.llamadas[1];
+  assert.equal(abrir.programa, '/usr/bin/osascript');
+  assert.match(abrir.argumentos[0], /correo-mail-abrir\.applescript$/);
+  assert.deepEqual(abrir.argumentos.slice(1, 3), ['juan@gmail.com', 'Reunión del lunes']);
+  assert.match(abrir.argumentos[3], /se mueve a las tres/);
+});
+
+test('si abrir en Mail falla cae a Gmail y lo dice', async () => {
+  const ejecutar = async (programa, argumentos) => {
+    if (argumentos[0] === '-e') return { stdout: '1\n' };
+    throw Object.assign(new Error('falló'), { stderr: 'execution error: Not authorized to send Apple events to Mail. (-1743)' });
+  };
+  const c = correoCon({ partes: completo, ejecutar, extra: { correoAbrirCon: 'auto' } });
+  const resultado = await c.conversar();
+  assert.equal(c.enlaces.length, 1);
+  assert.equal(resultado.correoAbierto.servicio, 'gmail');
+  assert.match(resultado.frase, /^No pude abrirlo en Mail \(macOS no me dejó controlar Mail\. Actívalo en Ajustes del Sistema, Privacidad y seguridad, Automatización\); lo abrí en Gmail\. Listo, te abrí el correo para juan@gmail\.com .* en Gmail\./);
+});
+
+test('si abrir en Outlook falla cae a Gmail; si funciona guarda un id aleatorio', async () => {
+  const roto = correoCon({
+    partes: completo,
+    ejecutar: async (programa) => {
+      if (programa.endsWith('reg.exe')) return { stdout: '' };
+      throw new Error('Outlook no responde');
+    },
+    extra: { plataforma: 'win32', correoAbrirCon: 'auto' },
+  });
+  const caido = await roto.conversar();
+  assert.equal(caido.correoAbierto.servicio, 'gmail');
+  assert.match(caido.frase, /^No pude abrirlo en Outlook; lo abrí en Gmail\./);
+
+  const bueno = correoCon({ partes: completo, ejecutar: async () => ({ stdout: '' }), extra: { plataforma: 'win32', correoAbrirCon: 'auto' } });
+  const abierto = await bueno.conversar();
+  assert.equal(abierto.correoAbierto.servicio, 'outlook');
+  assert.match(abierto.correoAbierto.referencia, /^[0-9a-f-]{36}$/);
+  assert.equal(bueno.llamadas[1].opciones.env.NUBE_ID, abierto.correoAbierto.referencia);
+  assert.equal(bueno.llamadas[1].opciones.env.NUBE_PARA, 'juan@gmail.com');
+  assert.deepEqual(bueno.enlaces, []);
+});
+
+test('en Mac sin cuenta en Mail y con "outlook" o "app": Gmail y mailto', async () => {
+  const sinCuenta = correoCon({ partes: completo, ejecutar: async () => ({ stdout: '0\n' }), extra: { correoAbrirCon: 'auto' } });
+  assert.equal((await sinCuenta.conversar()).correoAbierto.servicio, 'gmail');
+  const outlook = correoCon({ partes: completo, extra: { correoAbrirCon: 'outlook' } });
+  const resultado = await outlook.conversar();
+  assert.equal(resultado.correoAbierto.servicio, 'mailto');
+  assert.equal(datosDe(outlook.abiertos[0]).para, 'juan@gmail.com');
   assert.match(resultado.frase, /Revísalo en tu app de correo y envíalo desde ahí\.$/);
 });
 
-test('"gmail" forzado en Mac abre Gmail y "app" forzado en Windows usa mailto', async () => {
+test('"gmail" forzado en Mac abre Gmail y "app" en Windows sin Outlook usa mailto', async () => {
   const mac = correoCon({ partes: completo, extra: { plataforma: 'darwin', correoAbrirCon: 'gmail' } });
   await mac.conversar();
   assert.equal(mac.enlaces.length, 1);
   assert.deepEqual(mac.abiertos, []);
-  const win = correoCon({ partes: completo, extra: { plataforma: 'win32', correoAbrirCon: 'app' } });
+  assert.deepEqual(mac.llamadas, []);
+  const win = correoCon({ partes: completo, ejecutar: sinReg, extra: { plataforma: 'win32', correoAbrirCon: 'app' } });
   await win.conversar();
   assert.equal(win.abiertos.length, 1);
   assert.deepEqual(win.enlaces, []);
 });
 
-test('en Gmail el cuerpo largo se recorta y sin destinatario se avisa igual', async () => {
+test('en Gmail el cuerpo largo se recorta; sin destinatario se avisa y no se ofrece enviarlo', async () => {
   const c = correoCon({
     partes: { asunto: 'Hola', contenido: 'x' },
     contactos: {},
     borrador: { destinatario: '', asunto: 'Hola', cuerpo: 'palabra '.repeat(600) },
-    extra: { plataforma: 'win32' },
+    extra: { plataforma: 'win32', correoAbrirCon: 'gmail' },
   });
   const resultado = await c.conversar('Juan', 'Pedro');
   assert.ok(c.enlaces[0].length <= 1800);
   assert.match(resultado.frase, /sin destinatario/);
   assert.match(resultado.frase, /Lo dejé sin destinatario; complétalo en el correo\./);
   assert.match(resultado.frase, /quedó recortado\.$/);
+  assert.doesNotMatch(resultado.frase, /envíalo/);
+  assert.equal(resultado.correoAbierto.para, '');
   assert.equal(new URL(c.enlaces[0]).searchParams.get('to'), '');
+});
+
+test('el asunto que propone el modelo se acota a 120 caracteres y nunca queda vacío', async () => {
+  const largo = correoCon({ partes: { destinatario: 'a@b.com', contenido: 'y', asunto: '' }, borrador: { destinatario: '', asunto: `${'a'.repeat(200)}\nlínea`, cuerpo: 'hola' }, ejecutar: conMail(), extra: { correoAbrirCon: 'auto' } });
+  const resultado = await largo.conversar('sin asunto');
+  assert.equal(resultado.correoAbierto.asunto.length, 120);
+  const vacio = correoCon({ partes: { destinatario: 'a@b.com', contenido: 'y' }, borrador: { destinatario: '', asunto: '', cuerpo: 'hola' } });
+  assert.equal((await vacio.conversar('sin asunto')).correoAbierto.asunto, 'Sin asunto');
 });
